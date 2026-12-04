@@ -18,6 +18,7 @@ from pages_streamlit.temps_exploration import exploration
 from pages_streamlit.calcul_bonus_t3 import calcul_bonus
 from pages_streamlit.prod_planete import calcul_prod
 from pages_streamlit.scanner_ina import inactif
+from pages_streamlit.fusion import repartition_fusion
 
 try:
     st.set_page_config(
@@ -158,14 +159,10 @@ def chargement_uni(type):
     
     return df_univers 
         
-# on charge la data
-data, data_pop, cost_v9 = load_data()
-df_univers = chargement_uni(type)
-
 # Menu sidebar
 with st.sidebar:
-    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout'],
-                           icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow'], menu_icon='list', default_index=0,
+    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026'],
+                           icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3'], menu_icon='list', default_index=0,
                            styles={
         "container": {"padding": "5!important", "background-color": "#03152A"},
         "icon": {"color": "#0083B9", "font-size": "28px"}, 
@@ -173,6 +170,14 @@ with st.sidebar:
         "nav-link-selected": {"background-color": "#2C3845"},
     })
     
+if selected == 'Fusion 2026':
+    repartition_fusion()
+    st.stop()
+
+data, data_pop, cost_v9 = load_data()
+df_univers = chargement_uni(type)
+
+with st.sidebar:
     # Variables affichées dans le sidebar, en fonction de l'univers selectionné
     st.session_state.univers = st.selectbox('Univers', df_univers['Name']) # Selection de l'univers
     st.session_state.id_univers = int(df_univers[df_univers['Name'] == st.session_state['univers']]['id'].values[0])
