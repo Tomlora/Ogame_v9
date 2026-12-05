@@ -14,12 +14,17 @@ def to_excel(df):
     return processed_data
 
 
-def inactif(type):
+@st.cache_data(ttl=21600)
+def lire_xml(url):
+    return pd.read_xml(url)
+
+
+def inactif(type, api):
 
 
     print(st.session_state.id_univers)
     
-    df_players = pd.read_xml(f'xml/players_{st.session_state.id_univers}.xml')
+    df_players = lire_xml(f'{api}/players.xml')
     
     mapping = {'a' : 'admin',
             'v' : 'mv',
@@ -31,8 +36,8 @@ def inactif(type):
 
     df_players.drop('alliance', axis=1, inplace=True)
 
-    for value in type.values():
-        df = pd.read_xml(f'xml/ladder_{st.session_state.id_univers}_{value}.xml')
+    for key, value in type.items():
+        df = lire_xml(f'{api}/highscore.xml?category=1&type={key}')
         if len(df.columns) == 3:
             df.columns = [f'position_{value}', 'id', f'points_{value}']
         else:
