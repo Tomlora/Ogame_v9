@@ -131,10 +131,12 @@ with st.sidebar:
 
 if selected == 'Missions Orion':
     orion(univers, regles)
+    st.caption("Référence : ProxyOgame")
     st.stop()
 
 if selected == 'Comparatif Orion':
     comparaison_orion(univers, regles)
+    st.caption("Référence : OStatsSync")
     st.stop()
 
 data, data_pop, cost_v9 = load_data()

@@ -40,10 +40,10 @@ def tableau_scenarios(niveau, general, renforcement, modules, weights, scans_par
     return pd.DataFrame(rows)
 
 
-def carte_gains(groupe, borne):
+def carte_gains(groupe, borne, unite):
     gains = groupe.pivot(index="Étoiles", columns="Vagues", values="Gain net")
     survol = [
-        [f"{fmt(row['Gain net'])} éq. métal nets<br>{fmt(row['Gain brut'])} bruts"
+        [f"{fmt(row['Gain net'])} {unite} (net)<br>{fmt(row['Gain brut'])} bruts"
          f"<br>{fmt(row['Lithium'])} lithium" for _, row in vague.iterrows()]
         for _, vague in groupe.sort_values(["Étoiles", "Vagues"]).groupby("Étoiles")
     ]
@@ -63,23 +63,29 @@ def comparaison_orion(univers, regles):
     prefix = f"orion_{univers.identifiant}"
     st.title("Comparatif Orion")
     st.write("Compare les gains d’un même compte pour les missions JcE et JcJ, de 1 à 5 étoiles et de 1 à 10 vagues.")
-    with st.expander("Compte et investissement"):
-        planets, minimum, capital, weights = compte_orion(univers, regles)
+    planets, minimum, capital, weights, unite = compte_orion(univers, regles)
     niveau_compte = int(planets["Scanner"].sum())
     if not niveau_compte:
-        st.info("Ouvre « Compte et investissement » pour renseigner tes scanners ou importer ton compte OGLight.")
+        st.info("Renseigne ton niveau de scanner ou importe ton compte OGLight pour comparer les missions.")
         return
     with st.expander(f"Hypothèses communes · {univers.nom}"):
         niveau = niveau_scan(prefix, niveau_compte, st)
         general, renforcement = classe_orion(prefix)
-        scans, ratio, unit, fuel, losses, _ = couts_orion(prefix, regles, planets, weights)
+        scans, ratio, unit, fuel, losses, _ = couts_orion(prefix, regles, planets, weights, unite)
         cadence, jours, production, _ = cadence_orion(prefix, planets, minimum)
     modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
     table = tableau_scenarios(niveau, general, renforcement, modules, weights, scans,
                               ratio * unit, fuel * weights[2] + losses, cadence, production, capital, jours)
+    st.subheader("À difficulté égale")
+    st.caption(f"3 étoiles · 3 vagues. Gains en {unite}. Le solde à {jours} jours "
+               "déduit l’investissement du compte. Un délai vide indique que la cadence ou le gain net ne permet pas de l’amortir.")
+    reference = table[(table["Étoiles"] == 3) & (table["Vagues"] == 3)]
+    colonnes = ["Mission", *RESOURCES, "Gain brut", "Lithium", "Gain net", "Net/j", "Solde à terme", "Amortissement (j)"]
+    st.dataframe(reference[colonnes].round(), hide_index=True, width="stretch")
+
     st.subheader("Gain net par mission")
     st.caption(f"{univers} · Scan niveau {niveau} · Investissement {'minimal ' if minimum else ''}de "
-               f"{fmt(capital)} éq. métal. Vert pour un gain, rouille pour une perte, blanc autour de zéro. "
+               f"{fmt(capital)} {unite}. Vert pour un gain, rouille pour une perte, blanc autour de zéro. "
                "Les quatre cartes utilisent la même échelle. Survole une case pour lire les montants.")
     borne = max(1, table["Gain net"].abs().max())
     for i, (mission, groupe) in enumerate(table.groupby("Mission", sort=False)):
@@ -87,19 +93,13 @@ def comparaison_orion(univers, regles):
             columns = st.columns(2)
         with columns[i % 2]:
             st.markdown(f"**{mission}**")
-            st.plotly_chart(carte_gains(groupe, borne), width="stretch", config={"displayModeBar": False})
+            st.plotly_chart(carte_gains(groupe, borne, unite), width="stretch", config={"displayModeBar": False})
             repere = groupe.iloc[0]
             st.caption(f"{repere['Rapports']} rapport(s) de gains · niveaux {repere['Niveaux observés']} · "
                        f"{repere['Collectes connues']} collecte(s) au coût connu."
                        + (" Gain extrapolé." if repere["Gain extrapolé"] else "")
                        + (" Coût du lithium extrapolé." if repere["Lithium extrapolé"] else ""))
 
-    st.subheader("À difficulté égale")
-    st.caption(f"Trois étoiles, trois vagues. Les gains sont en équivalent métal. Le solde à {jours} jours "
-               "déduit l’investissement du compte. Un délai vide indique que la cadence ou le gain net ne permet pas de l’amortir.")
-    reference = table[(table["Étoiles"] == 3) & (table["Vagues"] == 3)]
-    colonnes = ["Mission", "Gain brut", "Lithium", "Gain net", "Net/j", "Solde à terme", "Amortissement (j)"]
-    st.dataframe(reference[colonnes].round(), hide_index=True, width="stretch")
     with st.expander("Détail des 200 scénarios"):
         st.caption("Une ligne par combinaison. Clique sur un en-tête pour trier les résultats. "
                    "Les colonnes Métal, Cristal, Deutérium et Lithium sont exprimées en unités de la ressource.")
@@ -107,5 +107,4 @@ def comparaison_orion(univers, regles):
         st.dataframe(affichage, hide_index=True, width="stretch",
                      column_config={"Missions/j": st.column_config.NumberColumn(format="%.2f")})
     st.caption("Ces projections supposent une collecte réussie. Les 200 combinaisons sont simulées "
-               "à partir des mêmes 71 rapports. Leur fréquence d’apparition en jeu reste inconnue. "
-               "[Observations OStatsSync](https://sync.ostats.eu/en/orion-research)")
+               "à partir des mêmes 71 rapports. Leur fréquence d’apparition en jeu reste inconnue.")
