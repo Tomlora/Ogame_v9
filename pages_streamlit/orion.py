@@ -4,7 +4,7 @@ from math import ceil
 import pandas as pd
 import streamlit as st
 
-from pages_streamlit.univers import catalogue_univers
+from pages_streamlit.univers import univers_export_oglight
 from pages_streamlit.orion_projection import charger_releves, projection_mission
 
 
@@ -97,14 +97,7 @@ def importer_compte():
         rows, missing = oglight_levels(export)
         if len(rows) > 18:
             raise ValueError("Le simulateur accepte de 1 à 18 planètes.")
-        courant = st.session_state.univers_selection
-        server_id = (export.get("serverData") or {}).get("serverFullID")
-        univers = courant
-        if server_id:
-            univers = next((u for u in catalogue_univers()
-                            if u.identifiant == str(server_id).strip().lower()), None)
-            if univers is None:
-                raise ValueError(f"L’univers {server_id} est absent du catalogue.")
+        univers = univers_export_oglight(export, st.session_state.univers_selection)
         st.session_state.univers_selection = univers
         st.session_state.orion_import_actif = (univers.identifiant, upload.file_id, rows, missing)
     except (ValueError, RecursionError, AttributeError, OSError) as error:
