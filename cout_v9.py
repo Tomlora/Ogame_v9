@@ -99,7 +99,7 @@ def load_data():
 
 # Menu sidebar
 with st.sidebar:
-    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', 'Missions Orion', 'Comparatif Orion'],
+    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', 'Missions Orion (Experiment)', 'Comparatif Orion (Experiment)'],
                            icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3', 'stars', 'grid-3x3'], menu_icon='list', default_index=0,
                            styles={
         "container": {"padding": "5!important", "background-color": "#03152A"},
@@ -125,7 +125,7 @@ with st.sidebar:
         st.error(f"Chargement des univers Gameforge impossible. {error}")
         st.stop()
     st.write(f'Vitesse éco : {st.session_state["vitesse_eco"]} \n \n')
-    st.title('by Tomlora  version 05/12/2026')
+    st.title('by Tomlora  v05/12/2026')
     
 
 
