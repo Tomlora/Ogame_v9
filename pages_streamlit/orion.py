@@ -200,10 +200,15 @@ def compte_orion(univers, regles):
     return planets, minimum, capital, weights, "éq. métal" if equivalent else "ressources"
 
 
-def niveau_scan(prefix, niveau_compte, conteneur):
-    return conteneur.number_input("Niveau de scan simulé", 1, niveau_compte, value=niveau_compte,
-                             key=f"{prefix}_scan_cible_{niveau_compte}",
-                             help="Par défaut, la somme des scanners du compte. La projection vise une anomalie de ce niveau.")
+def niveaux_mission(prefix, niveau_compte):
+    c1, c2 = st.columns(2)
+    scan = c1.number_input("Niveau du scan lancé", 1, niveau_compte, value=niveau_compte,
+                           key=f"{prefix}_scan_cible_{niveau_compte}",
+                           help="Ce niveau sert à estimer le coût du scan en lithium.")
+    mission = c2.number_input("Niveau de la mission trouvée", min_value=1, value=scan,
+                              key=f"{prefix}_anomalie_{scan}",
+                              help="Niveau indiqué sur l’anomalie. Il sert à estimer les gains et le coût de collecte.")
+    return scan, mission
 
 
 def classe_orion(prefix):
@@ -309,8 +314,8 @@ def orion(univers, regles):
     if not niveau_compte:
         st.info("Renseigne au moins un niveau de scanner pour simuler ta première mission.")
         return
-    c1, c2, c3 = st.columns(3)
-    niveau = niveau_scan(prefix, niveau_compte, c1)
+    scan, niveau = niveaux_mission(prefix, niveau_compte)
+    c2, c3 = st.columns(2)
     mode = c2.radio("Mode", ["JcE", "JcJ"], horizontal=True, key=f"{prefix}_mode_mission")
     genre = c3.selectbox("Type de mission", ["Tous", "Combat", "Livraison"], key=f"{prefix}_genre")
     c1, c2 = st.columns(2)
@@ -319,12 +324,15 @@ def orion(univers, regles):
     general, renforcement = classe_orion(prefix)
     modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
     missions, scans = charger_releves()
-    def projeter(niveau_vise, niveaux_modules):
+    def projeter(niveau_vise, niveaux_modules, niveau_scan):
         return projection_mission(missions, scans, niveau_vise, "pvp" if mode == "JcJ" else "pve",
                                   {"Tous": None, "Combat": "combat", "Livraison": "delivery"}[genre],
-                                  general, renforcement, niveaux_modules, weights, vagues, etoiles)
+                                  general, renforcement, niveaux_modules, weights, vagues, etoiles, niveau_scan=niveau_scan)
 
-    simulation = projeter(niveau, modules)
+    simulation = projeter(niveau, modules, scan)
+    st.caption("Projection des ressources collectées après mission. Les rapports utilisés ne contiennent pas le montant théorique annoncé avant le départ.")
+    if simulation["n"] == 1:
+        st.warning(f"Un seul rapport retenu, au niveau {simulation['min']}. La répartition entre métal, cristal et deutérium repose entièrement sur cette collecte.")
     c1, c2, c3 = st.columns(3)
     for col, res, gain in zip((c1, c2, c3), RESOURCES, simulation["ressources"]):
         col.metric(f"{res} moyen par mission", fmt(gain))
@@ -414,8 +422,9 @@ def orion(univers, regles):
         else:
             upgraded = modules.copy()
             upgraded[tech] += 1
-            next_scan = niveau + int(tech == "45" and niveau == niveau_compte)
-            future = projeter(next_scan, upgraded)
+            next_scan = scan + int(tech == "45" and scan == niveau_compte)
+            next_mission = niveau + int(next_scan > scan and niveau == scan)
+            future = projeter(next_mission, upgraded, next_scan)
             future_ratio = ratio
             if tech == "4007" and discount < 1:
                 future_ratio *= max(0, 1 - upgraded[tech] * 0.0005) / (1 - discount)
