@@ -4,10 +4,10 @@ import pandas as pd
 import numpy as np
 import plotly.express as px
 import plotly.graph_objects as go
-import urllib.request
+from xml.etree.ElementTree import ParseError
 from datetime import timedelta
 from streamlit_extras.metric_cards import style_metric_cards
-import xml.etree.ElementTree as et 
+
 
 from streamlit_option_menu import option_menu
 from pages_streamlit.population_et_food import pop
@@ -19,6 +19,9 @@ from pages_streamlit.calcul_bonus_t3 import calcul_bonus
 from pages_streamlit.prod_planete import calcul_prod
 from pages_streamlit.scanner_ina import inactif
 from pages_streamlit.fusion import repartition_fusion
+from pages_streamlit.orion import orion
+from pages_streamlit.orion_comparaison import comparaison_orion
+from pages_streamlit.univers import catalogue_univers, parametres_univers
 
 try:
     st.set_page_config(
@@ -94,75 +97,10 @@ def load_data():
     cost_v9 = pd.read_excel('cost_v9.xlsx', sheet_name=1)
     return data, data_pop, cost_v9
 
-@st.cache_data(show_spinner='Nos ordinateurs analysent les univers...⌛', ttl=timedelta(hours=6))
-def chargement_uni(type):
-    # on va chercher la liste des univers
-    db_liste_uni = 'https://s172-fr.ogame.gameforge.com/api/universes.xml'
-    # on enregistre le fichier
-    urllib.request.urlretrieve(db_liste_uni, f"./xml/liste_univers.xml")
-
-    # on le réouvre
-    df_liste_uni = pd.read_xml('./xml/liste_univers.xml')
-
-    # on prend l'id de chaque uni. L'api fonctionne en y ajoutant l'id de l'uni en début d'url
-    for num_uni in df_liste_uni['id'].values:
-
-        db_uni = f'https://s{num_uni}-fr.ogame.gameforge.com/api/serverData.xml'
-        # on enregistre
-        urllib.request.urlretrieve(db_uni, f"./xml/uni/{num_uni}.xml")
-         
-    name_uni = []
-    speed_uni = []
-    speed_flotte_peace = []
-    speed_flotte_war = []
-    speed_flotte_holding = []
-    cdr_flotte = []
-    cdr_def = []
-    top1 = []
-    
-
-
-
-    for num_uni in df_liste_uni['id'].values:
-        # on parse le fichier xml de l'uni
-        my_tree = et.parse(f'./xml/uni/{num_uni}.xml')
-        # on y prend les infos qui nous intéressent.. et on les ajoute dans nos différentes listes.
-        my_root = my_tree.getroot()
-        name_uni.append(my_root[0].text)
-        speed_uni.append(my_root[7].text)
-        speed_flotte_peace.append(my_root[8].text)
-        speed_flotte_war.append(my_root[9].text)
-        speed_flotte_holding.append(my_root[10].text)
-        cdr_flotte.append(my_root[16].text)
-        cdr_def.append(my_root[17].text)
-        top1.append(my_root[21].text)
-        
-
-        
-    # on concatène toutes nos listes dans un dataframe
-    df_univers = pd.DataFrame([df_liste_uni['id'].values, name_uni, speed_uni, speed_flotte_peace, speed_flotte_war, speed_flotte_holding, cdr_flotte, cdr_def, top1],
-                            index=['id', 'Name', 'Vitesse eco', 'Vitesse allie', 'Vitesse attaque', 'Vitesse statio', 'CDR Flotte', 'CDR Def', 'Top1']).transpose()
-    
-    df_univers['Top1'] = df_univers['Top1'].astype('float') 
-    
-    for num_uni in df_liste_uni['id'].values:
-        db_players = f'https://s{num_uni}-fr.ogame.gameforge.com/api/players.xml'  # une fois par jour
-        db_ladder = f'https://s{num_uni}-fr.ogame.gameforge.com/api/highscore.xml?category=1&type=1' # par heure
-        # category : 1 = Player, 2 = Alliance
-        # On récupère la data        
-        urllib.request.urlretrieve(db_players, f"xml/players_{num_uni}.xml")
-    
-        for key, value in type.items():
-            db = f'https://s{num_uni}-fr.ogame.gameforge.com/api/highscore.xml?category=1&type={key}'
-            urllib.request.urlretrieve(db, f"xml/ladder_{num_uni}_{value}.xml")
-    
-    
-    return df_univers 
-        
 # Menu sidebar
 with st.sidebar:
-    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026'],
-                           icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3'], menu_icon='list', default_index=0,
+    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', 'Missions Orion', 'Comparatif Orion'],
+                           icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3', 'stars', 'grid-3x3'], menu_icon='list', default_index=0,
                            styles={
         "container": {"padding": "5!important", "background-color": "#03152A"},
         "icon": {"color": "#0083B9", "font-size": "28px"}, 
@@ -174,19 +112,32 @@ if selected == 'Fusion 2026':
     repartition_fusion()
     st.stop()
 
-data, data_pop, cost_v9 = load_data()
-df_univers = chargement_uni(type)
-
 with st.sidebar:
-    # Variables affichées dans le sidebar, en fonction de l'univers selectionné
-    st.session_state.univers = st.selectbox('Univers', df_univers['Name']) # Selection de l'univers
-    st.session_state.id_univers = int(df_univers[df_univers['Name'] == st.session_state['univers']]['id'].values[0])
-    st.session_state.vitesse_eco = int(df_univers[df_univers['Name'] == st.session_state['univers']]['Vitesse eco'].values[0])
-    st.session_state.vitesse_allie = int(df_univers[df_univers['Name'] == st.session_state['univers']]['Vitesse allie'].values[0])
-    st.session_state.top1 = int(df_univers[df_univers['Name'] == st.session_state['univers']]['Top1'].values[0])
+    try:
+        univers = st.selectbox("Univers", catalogue_univers(), format_func=str, key="univers_selection")
+        regles = parametres_univers(univers)
+        st.session_state.univers = univers.nom
+        st.session_state.id_univers = univers.numero
+        st.session_state.vitesse_eco = int(regles["speed"])
+        st.session_state.vitesse_allie = int(regles["speedFleetPeaceful"])
+        st.session_state.top1 = int(float(regles.get("topScore") or 0))
+    except (OSError, ValueError, KeyError, ParseError) as error:
+        st.error(f"Chargement des univers Gameforge impossible. {error}")
+        st.stop()
     st.write(f'Vitesse éco : {st.session_state["vitesse_eco"]} \n \n')
     st.title('by Tomlora (v2) [14/07/2026]')
     
+
+
+if selected == 'Missions Orion':
+    orion(univers, regles)
+    st.stop()
+
+if selected == 'Comparatif Orion':
+    comparaison_orion(univers, regles)
+    st.stop()
+
+data, data_pop, cost_v9 = load_data()
 
 
 def cost_cumul(race, dat, level_act, level_max, niveau_monument_rocheux, millions:bool):
@@ -360,7 +311,7 @@ elif selected == 'Production':
     calcul_prod(data)
     
 elif selected == 'Scanner inactif':
-    inactif(type)
+    inactif(type, univers.api)
     
 elif selected == 'Reduction cout':
     reduc_cost(data)
