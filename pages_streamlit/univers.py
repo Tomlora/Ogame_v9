@@ -36,6 +36,16 @@ def catalogue_univers():
     return sorted(univers, key=lambda u: (u.communaute != "fr", u.communaute, u.numero))
 
 
+def univers_export_oglight(export, univers_courant):
+    server_id = (export.get("serverData") or {}).get("serverFullID")
+    if not server_id:
+        return univers_courant
+    for univers in catalogue_univers():
+        if univers.identifiant == str(server_id).strip().lower():
+            return univers
+    raise ValueError(f"L’univers {server_id} est absent du catalogue.")
+
+
 @st.cache_data(ttl=21600, show_spinner="Chargement des caractéristiques de l’univers…")
 def parametres_univers(univers):
     with urllib.request.urlopen(f"{univers.api}/serverData.xml", timeout=15) as response:
