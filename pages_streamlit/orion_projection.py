@@ -42,7 +42,8 @@ def ajustement(sample, niveau, vagues, etoiles, coefficients):
     return np.exp(np.log(ratios) @ coefficients)
 
 
-def preparer_projection(missions, scans, niveau, mode, kind, general, renforcement, modules, weights):
+def preparer_projection(missions, scans, niveau, mode, kind, general, renforcement, modules, weights,
+                        *, niveau_scan=None):
     """Fit once per family, using one wave and one star as the reference profile."""
     if niveau < 1:
         raise ValueError("Le niveau de mission doit être positif.")
@@ -74,7 +75,11 @@ def preparer_projection(missions, scans, niveau, mode, kind, general, renforceme
     # Interpolate scan quotes in log space. Beyond observations, continue the
     # overall fitted trend from the boundary instead of extending a local jump.
     levels, prices = np.log(scans.level), np.log(scans["median"])
-    target = np.log(niveau)
+    if niveau_scan is None:
+        niveau_scan = niveau
+    if niveau_scan < 1:
+        raise ValueError("Le niveau de scan doit être positif.")
+    target = np.log(niveau_scan)
     boundary = np.clip(target, levels.min(), levels.max())
     scan = np.exp(np.interp(boundary, levels, prices)
                   + (target - boundary) * np.polyfit(levels, prices, 1)[0])
@@ -83,7 +88,7 @@ def preparer_projection(missions, scans, niveau, mode, kind, general, renforceme
         "quartiles": np.quantile(gross, [0.25, 0.75]), "collecte": claim, "scan": scan,
         "n": len(sample), "n_collecte": len(paid), "min": int(sample.level.min()),
         "max": int(sample.level.max()), "extrapole": not pool.level.min() <= niveau <= pool.level.max(),
-        "scan_extrapole": not scans.level.min() <= niveau <= scans.level.max(),
+        "scan_extrapole": not scans.level.min() <= niveau_scan <= scans.level.max(),
         "collecte_extrapolee": not paid_pool.level.min() <= niveau <= paid_pool.level.max(),
     }
     return reference, coefficients[1:], claim_coefficients[1:]
@@ -100,6 +105,7 @@ def projeter_profil(preparation, vagues, etoiles):
 
 
 def projection_mission(missions, scans, niveau, mode, kind, general, renforcement, modules, weights,
-                       vagues, etoiles):
-    preparation = preparer_projection(missions, scans, niveau, mode, kind, general, renforcement, modules, weights)
+                       vagues, etoiles, *, niveau_scan=None):
+    preparation = preparer_projection(missions, scans, niveau, mode, kind, general, renforcement, modules, weights,
+                                      niveau_scan=niveau_scan)
     return projeter_profil(preparation, vagues, etoiles)

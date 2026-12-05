@@ -6,19 +6,19 @@ import streamlit as st
 
 from pages_streamlit.orion import (
     BUILDINGS, RESOURCES, bilan_mission, cadence_orion, cadence_soutenable, classe_orion,
-    compte_orion, couts_orion, fmt, niveau_scan,
+    compte_orion, couts_orion, fmt, niveaux_mission,
 )
 from pages_streamlit.orion_projection import charger_releves, preparer_projection, projeter_profil
 
 
 def tableau_scenarios(niveau, general, renforcement, modules, weights, scans_par_mission,
-                      prix_lithium, frais_flotte, cadence, production, capital, jours):
+                      prix_lithium, frais_flotte, cadence, production, capital, jours, *, niveau_scan=None):
     missions, scans = charger_releves()
     rows = []
     for mode, libelle_mode in (("pve", "JcE"), ("pvp", "JcJ")):
         for kind, libelle_type in (("combat", "Combat"), ("delivery", "Livraison")):
             preparation = preparer_projection(missions, scans, niveau, mode, kind, general,
-                                              renforcement, modules, weights)
+                                              renforcement, modules, weights, niveau_scan=niveau_scan)
             for etoiles in range(1, 6):
                 for vagues in range(1, 11):
                     projection = projeter_profil(preparation, vagues, etoiles)
@@ -69,22 +69,24 @@ def comparaison_orion(univers, regles):
         st.info("Renseigne ton niveau de scanner ou importe ton compte OGLight pour comparer les missions.")
         return
     with st.expander(f"Hypothèses communes · {univers.nom}"):
-        niveau = niveau_scan(prefix, niveau_compte, st)
+        niveau_scan, niveau = niveaux_mission(prefix, niveau_compte)
         general, renforcement = classe_orion(prefix)
         scans, ratio, unit, fuel, losses, _ = couts_orion(prefix, regles, planets, weights, unite)
         cadence, jours, production, _ = cadence_orion(prefix, planets, minimum)
     modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
     table = tableau_scenarios(niveau, general, renforcement, modules, weights, scans,
-                              ratio * unit, fuel * weights[2] + losses, cadence, production, capital, jours)
+                              ratio * unit, fuel * weights[2] + losses, cadence, production, capital, jours,
+                              niveau_scan=niveau_scan)
     st.subheader("À difficulté égale")
     st.caption(f"3 étoiles · 3 vagues. Gains en {unite}. Le solde à {jours} jours "
                "déduit l’investissement du compte. Un délai vide indique que la cadence ou le gain net ne permet pas de l’amortir.")
+    st.caption("Les montants projettent les collectes observées. Une ligne fondée sur un seul rapport reprend la répartition des ressources de cette mission.")
     reference = table[(table["Étoiles"] == 3) & (table["Vagues"] == 3)]
     colonnes = ["Mission", *RESOURCES, "Gain brut", "Lithium", "Gain net", "Net/j", "Solde à terme", "Amortissement (j)"]
-    st.dataframe(reference[colonnes].round(), hide_index=True, width="stretch")
+    st.dataframe(reference[[*colonnes, "Rapports", "Niveaux observés", "Gain extrapolé"]].round(), hide_index=True, width="stretch")
 
     st.subheader("Gain net par mission")
-    st.caption(f"{univers} · Scan niveau {niveau} · Investissement {'minimal ' if minimum else ''}de "
+    st.caption(f"{univers} · Scan {niveau_scan} · Mission niveau {niveau} · Investissement {'minimal ' if minimum else ''}de "
                f"{fmt(capital)} {unite}. Vert pour un gain, rouille pour une perte, blanc autour de zéro. "
                "Les quatre cartes utilisent la même échelle. Survole une case pour lire les montants.")
     borne = max(1, table["Gain net"].abs().max())
