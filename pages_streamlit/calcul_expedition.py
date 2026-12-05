@@ -145,7 +145,7 @@ def creer_table_flotte():
 
 
 def bonus_expedition_oglight(export):
-    donnees = export.get('lfBonuses') if isinstance(export, dict) else None
+    donnees = export.get('lfBonuses', {}) if isinstance(export, dict) else None
     if not isinstance(donnees, dict):
         raise ValueError('Le fichier doit contenir la rubrique lfBonuses d’un export OGLight.')
 
@@ -163,9 +163,41 @@ def bonus_expedition_oglight(export):
 
     bonus = lire_pourcentages(BONUS_OGLIGHT, 'bonus')
     fret = lire_pourcentages(ID_VAISSEAUX, 'cargo')
-    if not bonus and not fret:
-        raise ValueError('Aucun bonus d’expédition ou de fret trouvé dans cet export.')
     return bonus, fret
+
+
+def parametres_expedition_oglight(export):
+    astres = export.get('myPlanets')
+    niveaux = []
+    if isinstance(astres, dict):
+        for astre in astres.values():
+            if isinstance(astre, dict) and astre.get('type') in ('planet', 'moon'):
+                niveau = astre.get('114')
+                if type(niveau) is int and 0 <= niveau <= 2**53 - 1:
+                    niveaux.append(niveau)
+    # La recherche est commune au compte. Certains astres peuvent être en retard.
+    hyperespace = max(niveaux, default=None)
+
+    compte = export.get('account')
+    classe_compte = compte.get('class') if isinstance(compte, dict) else None
+    for classe in (classe_compte, export.get('playerClass')):
+        if str(classe) in ('0', '1', '2', '3'):
+            return hyperespace, str(classe) == '3', ''
+
+    # Les améliorations FdV peuvent exister indépendamment de la classe active.
+    donnees = export.get('lfBonuses', {})
+    classes_ameliorees = []
+    for classe in (1, 2, 3):
+        entree = donnees.get(f'Characterclasses{classe}')
+        valeur = entree.get('bonus') if isinstance(entree, dict) else None
+        if type(valeur) in (float, int) and valeur > 0 and isfinite(valeur):
+            classes_ameliorees.append(classe)
+    if classes_ameliorees == [3]:
+        return hyperespace, True, (
+            'Seule la classe Explorateur a un bonus FdV positif dans cet export. '
+            'Vérifiez que cette classe est active.'
+        )
+    return hyperespace, None, 'Classe active inconnue dans cet export. Vérifiez la case Explorateur.'
 
 
 def importer_bonus_expedition():
@@ -177,9 +209,13 @@ def importer_bonus_expedition():
     try:
         export = json.loads(upload.getvalue())
         bonus, fret = bonus_expedition_oglight(export)
+        parametres = parametres_expedition_oglight(export)
+        hyperespace, explorateur, _ = parametres
+        if not bonus and not fret and hyperespace is None and explorateur is None:
+            raise ValueError('Aucun paramètre de compte ou bonus d’expédition trouvé dans cet export.')
         univers = univers_export_oglight(export, st.session_state.univers_selection)
         st.session_state.univers_selection = univers
-        st.session_state.expe_compte = (univers.identifiant, bonus, fret)
+        st.session_state.expe_compte = (univers.identifiant, bonus, fret, parametres)
     except (ValueError, OverflowError, RecursionError, AttributeError, OSError) as erreur:
         st.session_state.expe_erreur = str(erreur)
 
@@ -551,9 +587,11 @@ def calcul_expe():
         upload = st.file_uploader(
             'Importer un compte OGLight', type='json', key='expe_import',
             on_change=importer_bonus_expedition,
-            help='L’import sélectionne l’univers du fichier et préremplit les bonus de forme de vie.',
+            help='L’import sélectionne l’univers et préremplit les bonus FdV, la technologie '
+                 'Hyperespace et la classe Explorateur selon les données du fichier.',
         )
         bonus, fret = {}, {}
+        hyperespace, explorateur, indication_classe = None, None, ''
         univers = st.session_state.univers_selection
         source = f'expe_{univers.identifiant}_manuel'
         if upload is not None:
@@ -561,7 +599,10 @@ def calcul_expe():
             if erreur := st.session_state.get('expe_erreur'):
                 st.error(f'Import impossible. {erreur}')
             elif compte and compte[0] == univers.identifiant:
-                _, bonus, fret = compte
+                _, bonus, fret, parametres = compte
+                hyperespace, explorateur, indication_classe = parametres
+                if hyperespace is None:
+                    st.caption('Niveau d’Hyperespace absent du fichier. Renseignez votre niveau.')
                 source = f'expe_{upload.file_id}'
                 st.caption(f'Compte importé · {univers} · Les bonus restent modifiables.')
                 absents = [nom for nom in BONUS_OGLIGHT if nom not in bonus]
@@ -588,10 +629,17 @@ def calcul_expe():
             with colonne_parametres:
                 with st.container(border=True):
                     st.subheader('Paramètres principaux')
+                    niveau_initial = hyperespace if hyperespace is not None else 1
                     tech_hyperespace = st.slider(
-                        'Technologie Hyperespace', 0, 30, 1
+                        'Technologie Hyperespace', 0, max(30, niveau_initial),
+                        value=niveau_initial, key=f'{source}_hyperespace',
                     )
-                    classe_explorateur = st.checkbox('Classe Explorateur')
+                    classe_explorateur = st.checkbox(
+                        'Classe Explorateur', value=explorateur is True,
+                        key=f'{source}_explorateur',
+                    )
+                    if indication_classe:
+                        st.caption(indication_classe)
                     taux_ferrailleur = st.slider(
                         'Taux Ferrailleur (%)',
                         min_value=35,
