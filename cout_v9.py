@@ -125,7 +125,7 @@ with st.sidebar:
         st.error(f"Chargement des univers Gameforge impossible. {error}")
         st.stop()
     st.write(f'Vitesse éco : {st.session_state["vitesse_eco"]} \n \n')
-    st.title('by Tomlora (v2) [14/07/2026]')
+    st.title('by Tomlora  version 05/12/2026')
     
 
 
