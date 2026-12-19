@@ -134,7 +134,8 @@ def comparaison_orion(univers, regles):
     with variantes:
         st.subheader(f"{mission.difficulte} · {unite}")
         par_variante = tableau_variantes(compte, niveau_scan, niveau, mission, parts, couts, rythme, capital)
-        st.dataframe(par_variante, hide_index=True, width="stretch", height="content")
+        affichage = par_variante.style.format(fmt, subset=par_variante.columns.drop("Variante"))
+        st.dataframe(affichage, hide_index=True, width="stretch", height="content")
     with ensemble:
         st.subheader(f"{mission.difficulte} · {unite}",
                      help="Réglages repris de « Ma mission ». Les variantes ont le même poids. "
