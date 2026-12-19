@@ -7,7 +7,7 @@ import streamlit as st
 
 from pages_streamlit.univers import univers_export_oglight
 from pages_streamlit.orion_projection import (
-    Compte, modeles_disponibles, preparer_projection, projeter_profil,
+    Boosters, Compte, PALIERS_BOOSTER, modeles_disponibles, preparer_projection, projeter_profil,
 )
 
 
@@ -108,10 +108,15 @@ def importer_compte():
         st.session_state.orion_import_erreur = str(error)
 
 
-def niveaux_compte(univers):
+def niveaux_compte(univers, regles):
     prefix = f"orion_{univers.identifiant}"
-    st.file_uploader("Importer un compte OGLight", type="json", key="orion_import",
-                     on_change=importer_compte, help="L’import sélectionne l’univers du fichier.")
+    serveur, import_col = st.columns([3, 1], vertical_alignment="center")
+    serveur.caption(f"{univers} · Économie ×{regles['speed']}", help=(
+        f"Flottes pacifiques ×{regles['speedFleetPeaceful']} · Guerre ×{regles['speedFleetWar']} "
+        f"· Stationnement ×{regles['speedFleetHolding']}"))
+    with import_col.popover("Importer OGLight", width="stretch"):
+        st.file_uploader("Importer un compte OGLight", type="json", key="orion_import",
+                         on_change=importer_compte, help="L’import sélectionne l’univers du fichier.")
     if erreur := st.session_state.get("orion_import_erreur"):
         st.error(f"Import impossible. {erreur}")
     blank = {name: 0 for name, _ in BUILDINGS.values()}
@@ -129,13 +134,15 @@ def niveaux_compte(univers):
     account = st.session_state[key]
     if account["manquants"]:
         st.warning(f"{account['manquants']} niveaux absents de l’export sont initialisés à zéro.")
-    count = st.number_input("Nombre de planètes", 1, 18, value=account["nombre"], key=f"{key}_nombre")
+    mode_col, nombre_col, saisie_col = st.columns([2, 1, 1])
+    mode = mode_col.radio("Saisie des niveaux", ["Totaux du compte", "Par planète"], horizontal=True,
+                          key=f"{key}_mode", help="Avec les totaux, les niveaux sont répartis au plus près de la moyenne.")
+    count = nombre_col.number_input("Nombre de planètes", 1, 18, value=account["nombre"], key=f"{key}_nombre")
     account["nombre"] = count
-    mode = st.radio("Saisie des niveaux", ["Totaux du compte", "Par planète"], horizontal=True,
-                    key=f"{key}_mode")
     rows = account["planètes"][:count]
     aggregated = mode == "Totaux du compte"
     if aggregated:
+        scanner_col = saisie_col
         if "totaux" not in account or (source != "manuel" and account.get("nombre_total") != count):
             account["nombre_total"] = count
             for name in blank:
@@ -143,20 +150,25 @@ def niveaux_compte(univers):
             account["totaux"] = {name: sum(row[name] for row in rows) for name in blank}
         target = account["totaux"]
         row_key = "totaux"
-        st.caption("Saisis la somme des niveaux de chaque bâtiment sur toutes tes planètes. "
-                   "Lorsque la répartition est inconnue, le coût affiché est le minimum compatible avec ces totaux.")
     else:
-        index = st.selectbox("Planète à renseigner", range(count),
-                             format_func=lambda i: rows[i]["Planète"], key=f"{key}_planete")
+        index = saisie_col.selectbox("Planète à renseigner", range(count),
+                                     format_func=lambda i: rows[i]["Planète"], key=f"{key}_planete")
+        scanner_col = st
         if source != "manuel":
             account.pop("totaux", None)
         target = rows[index]
         row_key = str(index)
-    columns = st.columns(4)
-    for i, name in enumerate(blank):
-        target[name] = columns[i % 4].number_input(
+
+    def saisir(name, colonne):
+        target[name] = colonne.number_input(
             name, min_value=0, max_value=2700 if aggregated else 150,
             value=target[name], key=f"{key}_{row_key}_{name}")
+
+    saisir("Scanner", scanner_col)
+    with st.expander("Autres bâtiments Orion"):
+        columns = st.columns(4)
+        for i, name in enumerate(nom for nom in blank if nom != "Scanner"):
+            saisir(name, columns[i % 4])
     if aggregated:
         if max(target.values()) > 150 * count:
             st.error("Un total dépasse 150 niveaux par planète. Vérifie le total ou le nombre de planètes.")
@@ -172,38 +184,57 @@ def niveaux_compte(univers):
     return pd.DataFrame(rows), False
 
 
+def bonus_orion(prefix):
+    ressources, flotte, lithium = st.columns(3, vertical_alignment="center")
+
+    def pourcentage(valeur):
+        return f"+{valeur} %" if valeur else "Sans bonus"
+
+    res = ressources.selectbox("Ressources", PALIERS_BOOSTER, format_func=pourcentage,
+                               key=f"{prefix}_bonus_ressources")
+    vaisseaux = flotte.selectbox("Vaisseaux récupérés", PALIERS_BOOSTER, format_func=pourcentage,
+                                 key=f"{prefix}_bonus_vaisseaux",
+                                 help="S’applique aux vaisseaux des récompenses, hors recyclage.")
+    double = lithium.toggle("Production de lithium ×2", key=f"{prefix}_double_lithium",
+                            help="Deux fois plus de lithium pour le même coût de conversion.")
+    return Boosters(double, res, vaisseaux)
+
+
 def compte_orion(univers, regles):
     prefix = f"orion_{univers.identifiant}"
-    st.caption(f"{univers} · Économie ×{regles['speed']} · Flottes pacifiques ×{regles['speedFleetPeaceful']} "
-               f"· Guerre ×{regles['speedFleetWar']} · Stationnement ×{regles['speedFleetHolding']}")
-    equivalent = st.toggle("Afficher en équivalent métal", key=f"{prefix}_equivalent")
+    planets, minimum = niveaux_compte(univers, regles)
+    general_col, unite_col, cout_col = st.columns(3, vertical_alignment="center")
+    general = general_col.toggle("Classe Général", key=f"{prefix}_general")
+    equivalent = unite_col.toggle("Afficher en équivalent métal", key=f"{prefix}_equivalent",
+                                 help="Par défaut, on additionne les ressources et le coût de construction des vaisseaux.")
+    renforcement = 0
+    if general:
+        renforcement = st.number_input("Renforcement du Général par les formes de vie (%)",
+                                       min_value=0.0, key=f"{prefix}_renforcement")
     weights = (1, 1, 1)
     if equivalent:
         with st.expander("Taux d’échange"):
             c, d = st.columns(2)
             weights = (1, c.number_input("Valeur du cristal en métal", 0.01, value=1.5, key=f"{prefix}_cristal"),
                        d.number_input("Valeur du deutérium en métal", 0.01, value=3.0, key=f"{prefix}_deut"))
-    else:
-        st.caption("Les totaux additionnent métal, cristal et deutérium à raison d’une unité chacun. "
-                   "Les vaisseaux sont comptés à leur coût de construction.")
-    with st.expander("Niveaux des bâtiments et import OGLight", expanded=True):
-        planets, minimum = niveaux_compte(univers)
+    unite = "éq. métal" if equivalent else "ressources"
     totals = building_investment(planets)
     capital = sum(metal_value(values, weights) for values in totals.values())
-    st.markdown("**Investissement minimal**" if minimum else "**Investissement du compte**")
-    if equivalent:
-        st.metric("Équivalent métal", fmt(capital))
-    else:
-        for i, (col, name) in enumerate(zip(st.columns(3), RESOURCES)):
-            col.metric(name, fmt(sum(values[i] for values in totals.values())), border=True)
-    with st.expander("Coût par bâtiment"):
+    with cout_col.popover("Coût des bâtiments"):
         detail = pd.DataFrame.from_dict(totals, orient="index", columns=RESOURCES)
         if equivalent:
             detail["Éq. métal"] = [metal_value(values, weights) for values in totals.values()]
+        detail.loc["Total"] = detail.sum()
         st.dataframe(detail.apply(lambda column: column.map(fmt)))
-    st.caption("Estimation au tarif de construction de base, hors réductions et démolitions passées.")
-
-    return planets, minimum, capital, weights, "éq. métal" if equivalent else "ressources"
+        st.caption("Coûts de base, hors réductions et démolitions.")
+    st.markdown("**Objets Orion**")
+    boosters = bonus_orion(prefix)
+    modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
+    compte = Compte(tuple(planets["Scanner"]), int(regles["speed"]), modules, weights, general, renforcement, boosters)
+    if sum(compte.scanners):
+        st.caption(f"Investissement {'minimal ' if minimum else ''}· {fmt(capital)} {unite}  •  "
+                   f"Production à 100 % · {fmt(compte.production)} lithium/h")
+    return planets, capital, compte, unite
 
 
 def niveaux_mission(prefix, niveau_compte):
@@ -217,19 +248,11 @@ def niveaux_mission(prefix, niveau_compte):
     return scan, mission
 
 
-def classe_orion(prefix):
-    c1, c2 = st.columns(2)
-    general = c1.checkbox("Classe Général", key=f"{prefix}_general")
-    renforcement = c2.number_input("Renforcement du Général par les formes de vie (%)",
-                                   min_value=0.0, disabled=not general, key=f"{prefix}_renforcement")
-    return general, renforcement
-
-
-def couts_orion(prefix, regles, planets, weights, unite):
+def couts_orion(prefix, regles, planets, compte, unite):
+    weights = compte.poids
     scan_count = st.number_input("Scans imputés par mission", min_value=0.0, value=1.0, step=0.25,
                                  key=f"{prefix}_nombre_scans",
                                  help="Compte les relances. Exemple · 0,5 si tu joues deux missions par scan.")
-    st.caption("Le carburant et les pertes sont facultatifs. À zéro, le gain net déduit uniquement le coût du lithium.")
     c1, c2 = st.columns(2)
     with c1:
         fuel_factor = regles.get("globalDeuteriumSaveFactor")
@@ -260,10 +283,13 @@ def couts_orion(prefix, regles, planets, weights, unite):
     converter = BUILDINGS["4007"][0]
     discount = min(1.0, planets[converter].sum() * 0.0005)
     c1, c2 = st.columns(2)
-    ratio = c1.number_input(f"Unités de {source.lower()} par lithium", min_value=0.0,
-                            value=round(conversion[source] * (1 - discount), 5), format="%.5f",
-                            key=f"{prefix}_ratio_{source}_{discount}",
-                            help="Estimation avec les convertisseurs du compte. Tu peux reprendre le rapport consommation / production indiqué en jeu.")
+    ratio_base = c1.number_input(f"Unités de {source.lower()} par lithium hors ×2", min_value=0.0,
+                                 value=round(conversion[source] * (1 - discount), 5), format="%.5f",
+                                 key=f"{prefix}_ratio_{source}_{discount}",
+                                 help="Le taux de base tient compte des convertisseurs.")
+    ratio = compte.boosters.cout_unitaire(ratio_base)
+    if compte.boosters.lithium_double:
+        c1.caption(f"Avec ×2 · {fmt(ratio, 5)} par lithium")
     if source == "Nourriture":
         unit = c2.number_input(f"Coût attribué à une nourriture ({unite})", min_value=0.0, value=0.0,
                                format="%.5f", key=f"{prefix}_nourriture_{unite}", help="Laisse zéro si tu convertis un surplus auquel tu n’attribues aucune valeur.")
@@ -273,31 +299,44 @@ def couts_orion(prefix, regles, planets, weights, unite):
     return scan_count, ratio, unit, fuel, losses, discount
 
 
-def cadence_orion(prefix, planets, minimum, production_max):
-    c1, c2 = st.columns(2)
-    pace = c1.number_input("Missions de ce type par jour", min_value=0.0, value=1.0, step=0.5, key=f"{prefix}_cadence")
-    days = c2.number_input("Horizon en jours", min_value=1, value=30, key=f"{prefix}_horizon")
+def cadence_orion(prefix, planets, compte):
+    pace = st.number_input("Missions par jour", min_value=0.0, value=1.0, step=0.5, key=f"{prefix}_cadence")
+    days = st.number_input("Horizon en jours", min_value=1, value=30, key=f"{prefix}_horizon")
     production = None
-    if st.checkbox("Limiter la cadence à la production de lithium du compte", key=f"{prefix}_limite"):
-        estimation = st.radio("Production de lithium", ["Conversion à 100 %", "Total affiché en jeu", "Estimer depuis un scanner"],
-                              horizontal=True, key=f"{prefix}_mode_production")
+    if st.checkbox("Limiter les missions au lithium produit", key=f"{prefix}_limite"):
+        estimation = st.radio("Production de lithium", ["Conversion à 100 %", "Total du compte", "Un scanner de référence"],
+                              key=f"{prefix}_mode_production")
         if estimation == "Conversion à 100 %":
-            production = production_max
-        elif estimation == "Estimer depuis un scanner":
-            st.caption("Prends une planète de ce compte comme référence. La projection utilise la progression "
-                       "niveau × 1,1ⁿⁱᵛᵉᵃᵘ et suppose la même charge de conversion sur les autres planètes.")
-            if minimum:
-                st.caption("La projection de lithium utilise aussi la répartition équilibrée des scanners.")
-            c1, c2 = st.columns(2)
-            level = c1.number_input("Niveau du scanner de référence", 1, 150, key=f"{prefix}_ref_niveau")
-            measured = c2.number_input("Lithium par heure sur la planète de référence", min_value=0,
-                                       key=f"{prefix}_ref_lithium")
-            production = production_depuis_reference(planets["Scanner"], level, measured)
-            st.write(f"Production estimée du compte · **{fmt(production)} lithium/h**.")
+            production = compte.production
         else:
-            production = st.number_input("Production effective de lithium par heure", min_value=0, key=f"{prefix}_production",
-                                         help="Recopie la production totale du compte dans cet univers, avec les charges de conversion et les bonus actifs.")
+            if estimation == "Un scanner de référence":
+                level = st.number_input("Niveau du scanner de référence", 1, 150, key=f"{prefix}_ref_niveau")
+                measured = st.number_input("Lithium/h de la planète hors ×2", min_value=0, key=f"{prefix}_ref_lithium")
+                base = production_depuis_reference(planets["Scanner"], level, measured)
+            else:
+                base = st.number_input("Lithium/h du compte hors ×2", min_value=0, key=f"{prefix}_production")
+            production = base * compte.boosters.facteur_lithium
+        st.caption(f"Disponible · {fmt(production)} lithium/h")
     return pace, days, production
+
+
+def reglages_orion(prefix, regles, planets, compte, unite, mixte=True):
+    frais, cadence, repartition = st.columns(3)
+    with frais.popover("Frais et lithium", width="stretch"):
+        couts = couts_orion(prefix, regles, planets, compte, unite)
+    with cadence.popover("Cadence et durée", width="stretch"):
+        rythme = cadence_orion(prefix, planets, compte)
+    parts = (1, 0, 0, 0)
+    if mixte:
+        with repartition.popover("Répartition mixte", width="stretch"):
+            parts = [st.number_input(nom, 0, 100, int(i < 3), key=f"{prefix}_part_{i}")
+                     for i, nom in enumerate((*RESOURCES, "Vaisseaux"))]
+        total = sum(parts)
+        if not total:
+            st.error("Ajoute au moins une part dans « Répartition mixte ».")
+            st.stop()
+        parts = tuple(v / total for v in parts)
+    return couts, rythme, parts
 
 
 def bilan_mission(simulation, scans, prix_lithium, frais_flotte):
@@ -311,40 +350,20 @@ def cadence_soutenable(pace, production, lithium):
     return pace
 
 
-def creer_compte(planets, regles, weights, general, renforcement):
-    modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
-    return Compte(tuple(planets["Scanner"]), int(regles["speed"]), modules, weights, general, renforcement)
-
-
-def repartition_mixte(prefix):
-    with st.expander("Répartition des récompenses mixtes"):
-        st.caption("Par défaut, le budget est partagé en trois parts de même valeur. "
-                   "Modifie les parts pour simuler une autre répartition.")
-        parts = [col.number_input(f"Parts · {nom}", 0, 100, int(i < 3), key=f"{prefix}_part_{i}")
-                 for i, (col, nom) in enumerate(zip(st.columns(4), (*RESOURCES, "Vaisseaux")))]
-        total = sum(parts)
-        if not total:
-            st.error("Attribue au moins une part à une ressource ou aux vaisseaux.")
-            st.stop()
-        return tuple(v / total for v in parts)
-
-
-def methode_orion(compte, minimum):
-    repartition = " · Répartition équilibrée pour les totaux saisis" if minimum else ""
-    st.caption(f"Production théorique à pleine charge · {fmt(compte.production)} lithium/h{repartition}")
+def methode_orion():
     with st.expander("Hypothèses de calcul"):
-        st.write("Chaque planète produit 15,36 × économie × niveau du scanner × 1,1ⁿ lithium/h, "
-                 "arrondi à l’entier inférieur. Un scan au niveau maximal coûte une demi-heure de production. "
-                 "Le coût décroît proportionnellement au niveau choisi.")
-        st.write("Pour la collecte complète, on multiplie la production horaire par le niveau de mission, "
-                 "les étoiles et les vagues, puis on divise par quatre fois le total des scanners. "
-                 "Cette estimation a surtout été testée sur des livraisons à économie ×10.")
-        st.write("Le budget estimé vaut le coût de collecte × 0,0306 × économie × (vagues + 50) / 51 "
-                 "× coefficient de la variante × bonus de mode et de classe. Chaque niveau spécialisé "
-                 "ajoute 0,2 % à sa ressource. Le taux d’échange choisi intervient après le calcul des quantités.")
-        st.caption("La simulation suppose une collecte complète en solo. Les vaisseaux sont estimés à 75 % "
-                   "du budget qui leur est attribué, avec le rapport métal/cristal d’un chasseur léger. "
-                   "Objets, expérience, artefacts et remboursements de lithium sont exclus.")
+        st.write("La moyenne donne le même poids à chaque variante. Les fréquences réelles sont inconnues. "
+                 "Chaque plafond attribue tout le budget possible à une ressource. Ces plafonds ne se cumulent pas.")
+        st.write("Les bonus s’appliquent après les bâtiments, pendant toute la projection. "
+                 "Le ×2 réduit de moitié le coût unitaire du lithium. Les coûts du scan et de la collecte "
+                 "utilisent la production de base.")
+        st.write("Production horaire de base par planète = 15,36 × économie × niveau × 1,1ⁿⁱᵛᵉᵃᵘ, arrondie à l’inférieur. "
+                 "Scan = production × niveau du scan / (2 × total des scanners). "
+                 "Collecte solo = production × niveau de mission × étoiles × vagues / (4 × total des scanners).")
+        st.write("Budget estimé = collecte × 0,0306 × économie × (vagues + 50) / 51 × coefficient de variante "
+                 "× bonus de mode et de classe. Chaque niveau spécialisé ajoute 0,2 %. "
+                 "La flotte vaut 75 % de sa part du budget, au ratio d’un chasseur léger.")
+        st.caption("Hors objets trouvés, expérience, artefacts et remboursements de lithium.")
 
 
 def offres_personnelles(export, univers):
@@ -385,7 +404,7 @@ def offres_personnelles(export, univers):
 
 
 def historique_personnel(univers):
-    with st.expander("Mes offres de scan · facultatif"):
+    with st.expander("Historique personnel"):
         fichier = st.file_uploader("Sauvegarde personnelle des anomalies (.json)", type="json",
                                    key="orion_historique", help="Le fichier doit contenir data.scannedAnomalies.")
         if fichier is None:
@@ -414,29 +433,30 @@ def historique_personnel(univers):
 def orion(univers, regles):
     prefix = f"orion_{univers.identifiant}"
     st.title("Missions Orion")
-    planets, minimum, capital, weights, unite = compte_orion(univers, regles)
-    historique_personnel(univers)
-    st.subheader("Gains potentiels d’une mission")
-    niveau_compte = int(planets["Scanner"].sum())
+    planets, capital, compte, unite = compte_orion(univers, regles)
+    weights = compte.poids
+    niveau_compte = sum(compte.scanners)
     if not niveau_compte:
-        st.info("Renseigne au moins un niveau de scanner pour simuler ta première mission.")
+        st.info("Renseigne ton scanner ou importe ton compte OGLight.")
+        historique_personnel(univers)
         return
+    st.subheader("Mission")
     scan, niveau = niveaux_mission(prefix, niveau_compte)
-    c2, c3 = st.columns(2)
-    mode = c2.radio("Mode", ["JcE", "JcJ"], horizontal=True, key=f"{prefix}_mode_mission")
-    genre = c3.selectbox("Type de mission", ["Tous", "Combat", "Livraison"], key=f"{prefix}_genre")
-    c1, c2 = st.columns(2)
-    etoiles = c1.slider("Difficulté (étoiles)", 1, 5, 3, key=f"{prefix}_etoiles")
-    vagues = c2.slider("Nombre de vagues de la mission", 1, 10, 3, key=f"{prefix}_vagues")
-    general, renforcement = classe_orion(prefix)
-    compte = creer_compte(planets, regles, weights, general, renforcement)
+    c1, c2, c3, c4 = st.columns(4)
+    mode = c1.radio("Mode", ["JcE", "JcJ"], horizontal=True, key=f"{prefix}_mode_mission")
+    genre = c2.selectbox("Type de mission", ["Tous", "Combat", "Livraison"], key=f"{prefix}_genre")
+    etoiles = c3.slider("Étoiles", 1, 5, 3, key=f"{prefix}_etoiles")
+    vagues = c4.slider("Vagues", 1, 10, 3, key=f"{prefix}_vagues")
     type_mission = {"Tous": None, "Combat": "combat", "Livraison": "delivery"}[genre]
     variantes = modeles_disponibles(type_mission, niveau)
     options = {f"{m.nom} · ×{m.coefficient}": m for m in variantes}
     choix = st.selectbox("Variante de mission", ["Toutes les variantes", *options],
                          key=f"{prefix}_variante_{genre}")
     modeles = [options[choix]] if choix in options else variantes
-    parts = repartition_mixte(prefix) if any(m.profil == "mixte" for m in modeles) else (1, 0, 0, 0)
+    couts, rythme, parts = reglages_orion(prefix, regles, planets, compte, unite,
+                                           any(m.profil == "mixte" for m in modeles))
+    scan_count, ratio, unit, fuel, losses, discount = couts
+    pace, days, production = rythme
     mode_code = "pvp" if mode == "JcJ" else "pve"
 
     def projeter(cible, niveau_vise, niveau_scan):
@@ -445,26 +465,44 @@ def orion(univers, regles):
         return projeter_profil(preparation, vagues, etoiles)
 
     simulation = projeter(compte, niveau, scan)
-    methode_orion(compte, minimum)
+    gross = simulation["brut"]
+    lithium, net = bilan_mission(simulation, scan_count, ratio * unit, fuel * weights[2] + losses)
+    pace = cadence_soutenable(pace, production, lithium)
+    daily = pace * net
     moyenne = len(modeles) > 1
-    st.subheader("Gains moyens par variante" if moyenne else "Récompense simulée")
-    if moyenne:
-        st.caption(f"Les {len(modeles)} variantes comptent chacune une fois. Leur fréquence réelle au scanner "
-                   "reste inconnue. Le calcul de rentabilité utilise cette moyenne.")
+
+    st.subheader("Gains moyens par mission" if moyenne else "Gains par mission",
+                 help="Moyenne à poids égaux. Les plafonds par ressource ne se cumulent pas.")
     if any(m.profil != "flotte" for m in modeles):
         for col, res, gain, limite in zip(st.columns(3), RESOURCES, simulation["ressources"], simulation["limites"]):
             with col.container(border=True):
                 st.metric(res, fmt(gain))
-                st.caption(f"Plafond du modèle · {fmt(limite)}")
-        if any(m.profil == "mixte" for m in modeles):
-            st.caption("Les plafonds supposent que tout le budget d’une offre mixte va à une seule ressource. "
-                       "Ces limites ne se cumulent pas. La répartition réellement possible dépend de la mission.")
+                st.caption(f"Plafond estimé · {fmt(limite)}")
     if simulation["vaisseaux"]:
-        st.write(f"Vaisseaux récupérés · **{fmt(simulation['vaisseaux'])} {unite}** au coût de construction estimé.")
+        st.write(f"Vaisseaux récupérés · **{fmt(simulation['vaisseaux'])} {unite}**")
+    elif compte.boosters.vaisseaux:
+        st.caption("Bonus vaisseaux sans effet sur cette sélection.")
     if moyenne:
-        st.write(f"Meilleur gain brut simulé · **{fmt(simulation['meilleur'])} {unite}** "
-                 f"({simulation['variante']})")
-        with st.expander("Comparer les variantes de la mission"):
+        st.caption(f"Meilleur brut · {fmt(simulation['meilleur'])} {unite} · {simulation['variante']}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"Gain brut · {unite}", fmt(gross), border=True)
+    c2.metric("Lithium nécessaire", fmt(lithium), border=True,
+              help=f"Par scan · {fmt(simulation['scan'])} — Collecte · {fmt(simulation['collecte'])}")
+    c3.metric(f"Gain net · {unite}", fmt(net), border=True,
+              help=f"Lithium · {fmt(lithium * ratio * unit)} — Vol · {fmt(fuel * weights[2])} — Pertes · {fmt(losses)}")
+
+    st.subheader("Amortissement", help="Le solde déduit le coût des bâtiments du gain net cumulé.")
+    st.caption(f"{fmt(pace, 2)} missions/j · {days} jours · {unite}")
+    c1, c2, c3 = st.columns(3)
+    c1.metric("Gain net par jour", fmt(daily))
+    c2.metric(f"Solde à {days} j", fmt(days * daily - capital))
+    payback = f"{fmt(ceil(capital / daily))} jours" if daily > 0 else "Non atteint"
+    objectif = f"Objectif sur {days} jours · {fmt(capital / days)} {unite} nets par jour."
+    if net > 0:
+        objectif += f" Il faut {fmt(ceil(capital / net))} missions pour couvrir l’investissement."
+    c3.metric("Amortissement du compte", payback, help=objectif)
+    if moyenne:
+        with st.expander("Comparer les variantes"):
             lignes = []
             for variante in modeles:
                 profil = preparer_projection(compte, scan, niveau, mode_code, [variante], parts)
@@ -473,41 +511,6 @@ def orion(univers, regles):
                                **dict(zip(RESOURCES, detail["ressources"])),
                                "Vaisseaux": detail["vaisseaux"], "Gain brut": detail["brut"]})
             st.dataframe(pd.DataFrame(lignes).round(), hide_index=True, width="stretch")
-    with st.expander("Frais de mission et conversion du lithium"):
-        scan_count, ratio, unit, fuel, losses, discount = couts_orion(prefix, regles, planets, weights, unite)
-    st.caption(f"Scan niveau {scan} · {fmt(simulation['scan'])} lithium par scan. "
-               f"Collecte complète de niveau {niveau} · {fmt(simulation['collecte'])} lithium.")
-    gross = simulation["brut"]
-    lithium, net = bilan_mission(simulation, scan_count, ratio * unit, fuel * weights[2] + losses)
-    c1, c2, c3 = st.columns(3)
-    c1.metric(f"Gain brut · {unite}", fmt(gross), border=True)
-    c2.metric("Lithium nécessaire", fmt(lithium), border=True)
-    c3.metric(f"Gain net par mission · {unite}", fmt(net), border=True)
-    st.caption(f"Coûts en {unite} · lithium {fmt(lithium * ratio * unit)} · "
-               f"carburant {fmt(fuel * weights[2])} · pertes {fmt(losses)}.")
-
-    st.subheader("Amortissement")
-    with st.expander("Cadence et horizon de projection"):
-        pace, days, production = cadence_orion(prefix, planets, minimum, compte.production)
-    pace = cadence_soutenable(pace, production, lithium)
-    if production is not None:
-        st.caption(f"Cadence soutenable hors stock initial, en missions par jour · {fmt(pace, 2)}")
-    daily = pace * net
-    if minimum:
-        st.caption("Les totaux saisis sont répartis au plus près de la moyenne pour calculer les coûts et les gains.")
-    c1, c2, c3 = st.columns(3)
-    c1.metric(f"Gain net par jour · {unite}", fmt(daily))
-    c2.metric(f"Solde à {days} j après investissement", fmt(days * daily - capital))
-    payback = "Aucun capital saisi"
-    if capital > 0:
-        payback = f"{fmt(ceil(capital / daily))} jours" if daily > 0 else "Non atteint"
-    c3.metric("Amortissement du compte", payback)
-    if capital > 0:
-        st.write(f"Pour couvrir cet investissement en {days} jours, il faut dégager "
-                 f"**{fmt(capital / days)} {unite} nets par jour**.")
-    if capital > 0 and net > 0:
-        st.caption(f"Il faut {fmt(ceil(capital / net))} missions identiques pour couvrir les bâtiments en place.")
-    st.caption("Projection à partir de zéro gain cumulé. La cadence suppose que les ressources et les flottes nécessaires sont disponibles.")
 
     with st.expander("Un niveau de plus serait-il rentable ?"):
         name = st.selectbox("Bâtiment à améliorer", [label for label, _ in BUILDINGS.values()],
@@ -543,3 +546,6 @@ def orion(univers, regles):
                      f"par mission**, soit **{fmt(extra_daily, 2)} par jour**.")
             if extra_daily > 0:
                 st.write(f"Amortissement estimé de ce seul niveau · **{fmt(ceil(upgrade / extra_daily))} jours**.")
+
+    historique_personnel(univers)
+    methode_orion()
