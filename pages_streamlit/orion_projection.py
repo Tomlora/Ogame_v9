@@ -48,12 +48,13 @@ LIVRAISONS = (
     Modele("Livraisons perdues", 14),
 )
 COMBATS = (
-    Modele("Rencontre alien mineure", 12),
+    Modele("Rencontre mineure d’extraterrestres", 12),
+    Modele("Rencontre intermédiaire d’extraterrestres", 13),
     Modele("Épave perdue", 13),
     Modele("Rencontre pirate intermédiaire", 14),
     Modele("Sauvetage", 15),
     Modele("Patrouille de chasseurs", 16, "flotte", 250),
-    Modele("Rencontre alien", 18),
+    Modele("Rencontre d’extraterrestres", 18),
     Modele("Rencontre pirate mineure", 18),
     Modele("Défense", 18),
     Modele("Vaisseau amiral alien", 20),

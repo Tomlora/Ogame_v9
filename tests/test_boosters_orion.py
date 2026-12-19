@@ -55,6 +55,24 @@ class BoostersOrionTest(unittest.TestCase):
         self.assertAlmostEqual(gain["ressources"][2], base["ressources"][2] * 1.8)
         np.testing.assert_array_equal(gain["ressources"], gain["limites"])
 
+    def test_rencontre_intermediaire_repartition_variable(self):
+        rencontres = {m.nom: m for m in modeles_disponibles("combat", 853) if "d’extraterrestres" in m.nom}
+        self.assertEqual({nom: m.coefficient for nom, m in rencontres.items()}, {
+            "Rencontre mineure d’extraterrestres": 12,
+            "Rencontre intermédiaire d’extraterrestres": 13,
+            "Rencontre d’extraterrestres": 18,
+        })
+        modele = rencontres["Rencontre intermédiaire d’extraterrestres"]
+        self.assertNotIn(modele, modeles_disponibles("delivery", 853))
+        compte = replace(self.compte, boosters=Boosters(ressources=40))
+        parts = (.300, .466, .234, 0)
+        profil = preparer_projection(compte, 558, 853, "pve", [modele], parts)
+        gain = projeter_profil(profil, vagues=5, etoiles=5)
+        np.testing.assert_allclose(gain["ressources"] / gain["limites"], parts[:3])
+        budget = gain["collecte"] * .0306 * compte.economie * 55 / 51 * 13
+        avant_bonus = gain["ressources"] / np.array([1.44, 1.46, 1.48])
+        self.assertAlmostEqual(avant_bonus @ compte.poids / budget, 1)
+
     def test_meilleure_variante_apres_bonus(self):
         modeles = (Modele("Métal", 13, "metal"), Modele("Flotte", 16, "flotte"))
         base = self.simuler(Boosters(), modeles)

@@ -321,6 +321,11 @@ def cadence_orion(prefix, planets, compte):
     return pace, days, production
 
 
+def resume_repartition(parts):
+    return " · ".join(f"{nom} {fmt(part * 100, 1)} %"
+                      for nom, part in zip((*RESOURCES, "Vaisseaux"), parts) if part)
+
+
 def reglages_orion(prefix, regles, planets, compte, unite, mixte=True):
     frais, cadence, repartition = st.columns(3)
     with frais.popover("Frais et lithium", width="stretch"):
@@ -330,13 +335,17 @@ def reglages_orion(prefix, regles, planets, compte, unite, mixte=True):
     parts = (1, 0, 0, 0)
     if mixte:
         with repartition.popover("Répartition mixte", width="stretch"):
-            parts = [st.number_input(nom, 0, 100, int(i < 3), key=f"{prefix}_part_{i}")
+            st.caption("Parts du budget avant bonus. Pour saisir des pourcentages, vise un total de 100.")
+            parts = [st.number_input(nom, 0.0, 100.0, float(i < 3), step=0.1, format="%.1f",
+                                     key=f"{prefix}_part_{i}")
                      for i, nom in enumerate((*RESOURCES, "Vaisseaux"))]
-        total = sum(parts)
+            total = sum(parts)
+            if total:
+                parts = tuple(v / total for v in parts)
+                st.caption(resume_repartition(parts))
         if not total:
             st.error("Ajoute au moins une part dans « Répartition mixte ».")
             st.stop()
-        parts = tuple(v / total for v in parts)
     return couts, rythme, parts
 
 
@@ -490,6 +499,8 @@ def resultats_mission(prefix, planets, capital, compte, unite, scan, niveau, mis
 
     st.subheader("Gains moyens par mission" if moyenne else "Gains par mission",
                  help="Moyenne à poids égaux. Les plafonds par ressource ne se cumulent pas.")
+    if not moyenne and modeles[0].profil == "mixte":
+        st.caption(f"Répartition simulée · {resume_repartition(parts)}")
     if any(m.profil != "flotte" for m in modeles):
         for col, res, gain, limite in zip(st.columns(3), RESOURCES, simulation["ressources"], simulation["limites"]):
             with col.container(border=True):
