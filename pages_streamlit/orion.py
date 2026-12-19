@@ -354,7 +354,8 @@ def methode_orion():
     with st.expander("Hypothèses de calcul"):
         st.write("La moyenne donne le même poids à chaque variante. Les fréquences réelles sont inconnues. "
                  "Chaque plafond attribue tout le budget possible à une ressource. Ces plafonds ne se cumulent pas.")
-        st.write("Les bonus s’appliquent après les bâtiments, pendant toute la projection. "
+        st.write("Le bonus de ressources s’ajoute à celui des bâtiments. Le bonus de vaisseaux reste multiplicatif. "
+                 "Les objets sont supposés actifs pendant toute la projection. "
                  "Le ×2 réduit de moitié le coût unitaire du lithium. Les coûts du scan et de la collecte "
                  "utilisent la production de base.")
         st.write("Production horaire de base par planète = 15,36 × économie × niveau × 1,1ⁿⁱᵛᵉᵃᵘ, arrondie à l’inférieur. "
