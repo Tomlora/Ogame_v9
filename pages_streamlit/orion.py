@@ -1,13 +1,14 @@
 import json
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from math import ceil
+from typing import Optional
 
 import pandas as pd
 import streamlit as st
 
 from pages_streamlit.univers import univers_export_oglight
 from pages_streamlit.orion_projection import (
-    Boosters, Compte, PALIERS_BOOSTER, modeles_disponibles, preparer_projection, projeter_profil,
+    Boosters, Compte, Modele, PALIERS_BOOSTER, modeles_disponibles, preparer_projection, projeter_profil,
 )
 
 
@@ -431,37 +432,52 @@ def historique_personnel(univers):
         st.dataframe(bilan.reset_index(), hide_index=True, width="stretch")
 
 
-def orion(univers, regles):
-    prefix = f"orion_{univers.identifiant}"
-    st.title("Missions Orion")
-    planets, capital, compte, unite = compte_orion(univers, regles)
-    weights = compte.poids
-    niveau_compte = sum(compte.scanners)
-    if not niveau_compte:
-        st.info("Renseigne ton scanner ou importe ton compte OGLight.")
-        historique_personnel(univers)
-        return
-    st.subheader("Mission")
-    scan, niveau = niveaux_mission(prefix, niveau_compte)
+@dataclass(frozen=True)
+class Mission:
+    mode: str
+    genre: str
+    etoiles: int
+    vagues: int
+    variante: Optional[Modele]
+
+    def modeles(self, niveau):
+        if self.variante:
+            return [self.variante]
+        genre = {"Tous": None, "Combat": "combat", "Livraison": "delivery"}[self.genre]
+        return modeles_disponibles(genre, niveau)
+
+    @property
+    def difficulte(self):
+        return (f"{self.etoiles} étoile{'s' if self.etoiles > 1 else ''} · "
+                f"{self.vagues} vague{'s' if self.vagues > 1 else ''}")
+
+
+def choix_mission(prefix, niveau):
     c1, c2, c3, c4 = st.columns(4)
     mode = c1.radio("Mode", ["JcE", "JcJ"], horizontal=True, key=f"{prefix}_mode_mission")
     genre = c2.selectbox("Type de mission", ["Tous", "Combat", "Livraison"], key=f"{prefix}_genre")
     etoiles = c3.slider("Étoiles", 1, 5, 3, key=f"{prefix}_etoiles")
     vagues = c4.slider("Vagues", 1, 10, 3, key=f"{prefix}_vagues")
-    type_mission = {"Tous": None, "Combat": "combat", "Livraison": "delivery"}[genre]
-    variantes = modeles_disponibles(type_mission, niveau)
+    mission = Mission(mode, genre, etoiles, vagues, None)
+    variantes = mission.modeles(niveau)
     options = {f"{m.nom} · ×{m.coefficient}": m for m in variantes}
     choix = st.selectbox("Variante de mission", ["Toutes les variantes", *options],
                          key=f"{prefix}_variante_{genre}")
-    modeles = [options[choix]] if choix in options else variantes
-    couts, rythme, parts = reglages_orion(prefix, regles, planets, compte, unite,
-                                           any(m.profil == "mixte" for m in modeles))
+    return replace(mission, variante=options.get(choix))
+
+
+def resultats_mission(prefix, planets, capital, compte, unite, scan, niveau, mission, reglages):
+    weights = compte.poids
+    niveau_compte = sum(compte.scanners)
+    modeles = mission.modeles(niveau)
+    etoiles, vagues = mission.etoiles, mission.vagues
+    couts, rythme, parts = reglages
     scan_count, ratio, unit, fuel, losses, discount = couts
     pace, days, production = rythme
-    mode_code = "pvp" if mode == "JcJ" else "pve"
+    mode_code = "pvp" if mission.mode == "JcJ" else "pve"
 
     def projeter(cible, niveau_vise, niveau_scan):
-        selection = modeles if choix in options else modeles_disponibles(type_mission, niveau_vise)
+        selection = mission.modeles(niveau_vise)
         preparation = preparer_projection(cible, niveau_scan, niveau_vise, mode_code, selection, parts)
         return projeter_profil(preparation, vagues, etoiles)
 
@@ -547,6 +563,23 @@ def orion(univers, regles):
                      f"par mission**, soit **{fmt(extra_daily, 2)} par jour**.")
             if extra_daily > 0:
                 st.write(f"Amortissement estimé de ce seul niveau · **{fmt(ceil(upgrade / extra_daily))} jours**.")
+    return simulation
 
+
+def orion(univers, regles):
+    prefix = f"orion_{univers.identifiant}"
+    st.title("Missions Orion")
+    planets, capital, compte, unite = compte_orion(univers, regles)
+    niveau_compte = sum(compte.scanners)
+    if not niveau_compte:
+        st.info("Renseigne ton scanner ou importe ton compte OGLight.")
+        historique_personnel(univers)
+        return
+    st.subheader("Mission")
+    scan, niveau = niveaux_mission(prefix, niveau_compte)
+    mission = choix_mission(prefix, niveau)
+    mixte = any(m.profil == "mixte" for m in mission.modeles(niveau))
+    reglages = reglages_orion(prefix, regles, planets, compte, unite, mixte)
+    resultats_mission(prefix, planets, capital, compte, unite, scan, niveau, mission, reglages)
     historique_personnel(univers)
     methode_orion()

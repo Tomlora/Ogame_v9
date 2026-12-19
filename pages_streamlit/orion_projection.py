@@ -38,9 +38,9 @@ class Modele:
 
 
 RESSOURCES_SEULES = (
-    Modele("Métal uniquement", 13, "metal"),
-    Modele("Cristal uniquement", 13, "cristal"),
-    Modele("Deutérium uniquement", 13, "deuterium"),
+    Modele("Livraison : métal", 13, "metal"),
+    Modele("Livraison : cristal", 13, "cristal"),
+    Modele("Livraison : deutérium", 13, "deuterium"),
 )
 LIVRAISONS = (
     Modele("Livraison précieuse", 11),
@@ -48,13 +48,13 @@ LIVRAISONS = (
     Modele("Livraisons perdues", 14),
 )
 COMBATS = (
-    Modele("Petite rencontre alien", 12),
+    Modele("Rencontre alien mineure", 12),
     Modele("Épave perdue", 13),
-    Modele("Rencontre pirate moyenne", 14),
+    Modele("Rencontre pirate intermédiaire", 14),
     Modele("Sauvetage", 15),
     Modele("Patrouille de chasseurs", 16, "flotte", 250),
     Modele("Rencontre alien", 18),
-    Modele("Petite rencontre pirate", 18),
+    Modele("Rencontre pirate mineure", 18),
     Modele("Défense", 18),
     Modele("Vaisseau amiral alien", 20),
     Modele("Repaire pirate", 20),
