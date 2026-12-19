@@ -86,7 +86,8 @@ class NavigationOrionTest(unittest.TestCase):
             self.assertEqual(synthese.loc["Deutérium", "Ma mission"], resultats["Deutérium"])
             self.assertEqual(synthese.loc["Gain net", "Ma mission"], resultats["Gain net · ressources"])
             variantes = next(df.value for df in app.dataframe if "Net JcJ" in df.value).set_index("Variante")
-            noms = {"Rencontre alien mineure", "Rencontre pirate mineure", "Rencontre pirate intermédiaire",
+            noms = {"Rencontre mineure d’extraterrestres", "Rencontre intermédiaire d’extraterrestres",
+                    "Rencontre d’extraterrestres", "Rencontre pirate mineure", "Rencontre pirate intermédiaire",
                     "Livraison : métal", "Livraison : cristal", "Livraison : deutérium"}
             self.assertTrue(noms.issubset(variantes.index))
             self.assertEqual(variantes.loc["Livraison : deutérium", "Net JcJ"],
