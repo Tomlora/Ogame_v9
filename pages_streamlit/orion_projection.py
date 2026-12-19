@@ -114,8 +114,8 @@ def preparer_projection(compte, scan, niveau, mode, modeles, parts):
     # Hypothèse de coût pour une collecte complète, hors partage avec des alliés.
     collecte = production * niveau / (4 * total)
     base = collecte * .0306 * compte.economie * multiplicateur
-    conversion = (1 + .002 * np.array([compte.modules[k] for k in MODULES])) / TAUX
-    conversion *= 1 + compte.boosters.ressources / 100
+    bonus_batiments = .002 * np.array([compte.modules[k] for k in MODULES])
+    conversion = (1 + bonus_batiments + compte.boosters.ressources / 100) / TAUX
     # Les vaisseaux sont valorisés avec la composition d'un chasseur léger.
     valeur_flotte = .75 * (1 + .002 * compte.modules["4001"]) * (3 * compte.poids[0] + compte.poids[1]) / 4.5
     valeur_flotte *= 1 + compte.boosters.vaisseaux / 100

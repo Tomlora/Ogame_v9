@@ -5,7 +5,7 @@ import numpy as np
 
 from pages_streamlit.orion import bilan_mission, cadence_soutenable
 from pages_streamlit.orion_projection import (
-    Boosters, Compte, Modele, PALIERS_BOOSTER, preparer_projection, projeter_profil,
+    Boosters, Compte, Modele, PALIERS_BOOSTER, modeles_disponibles, preparer_projection, projeter_profil,
 )
 
 
@@ -26,16 +26,34 @@ class BoostersOrionTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 Boosters(vaisseaux=invalide)
         base = self.simuler(Boosters())
+        # 20, 30 et 40 niveaux spécialisés donnent respectivement 4, 6 et 8 %.
+        facteurs_batiments = np.array([1.04, 1.06, 1.08])
         for res in PALIERS_BOOSTER:
             for flotte in PALIERS_BOOSTER:
                 with self.subTest(res=res, flotte=flotte):
                     gain = self.simuler(Boosters(ressources=res, vaisseaux=flotte))
                     for cle in ("ressources", "limites"):
-                        np.testing.assert_allclose(gain[cle], base[cle] * (1 + res / 100))
+                        sans_batiments = base[cle] / facteurs_batiments
+                        np.testing.assert_allclose(gain[cle], base[cle] + sans_batiments * res / 100)
                     self.assertAlmostEqual(gain["vaisseaux"], base["vaisseaux"] * (1 + flotte / 100))
                     self.assertAlmostEqual(gain["brut"], gain["ressources"] @ self.compte.poids + gain["vaisseaux"])
                     self.assertEqual(gain["collecte"], base["collecte"])
                     self.assertEqual(gain["scan"], base["scan"])
+
+    def test_deuterium_seul_bonus_additif(self):
+        modele = next(m for m in modeles_disponibles("combat", 600) if m.profil == "deuterium")
+
+        def simuler(niveaux, bonus):
+            compte = replace(self.compte, modules={**self.compte.modules, "4006": niveaux},
+                             boosters=Boosters(ressources=bonus))
+            preparation = preparer_projection(compte, 558, 600, "pvp", [modele], (1, 0, 0, 0))
+            return projeter_profil(preparation, vagues=1, etoiles=2)
+
+        base = simuler(0, 0)
+        gain = simuler(200, 40)
+        # 200 niveaux à 0,2 % et un objet à 40 % donnent un bonus total de 80 %.
+        self.assertAlmostEqual(gain["ressources"][2], base["ressources"][2] * 1.8)
+        np.testing.assert_array_equal(gain["ressources"], gain["limites"])
 
     def test_meilleure_variante_apres_bonus(self):
         modeles = (Modele("Métal", 13, "metal"), Modele("Flotte", 16, "flotte"))
