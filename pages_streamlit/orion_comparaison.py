@@ -5,20 +5,19 @@ import plotly.graph_objects as go
 import streamlit as st
 
 from pages_streamlit.orion import (
-    BUILDINGS, RESOURCES, bilan_mission, cadence_orion, cadence_soutenable, classe_orion,
-    compte_orion, couts_orion, fmt, niveaux_mission,
+    RESOURCES, bilan_mission, cadence_orion, cadence_soutenable, classe_orion,
+    compte_orion, couts_orion, creer_compte, fmt, historique_personnel, methode_orion, niveaux_mission, repartition_mixte,
 )
-from pages_streamlit.orion_projection import charger_releves, preparer_projection, projeter_profil
+from pages_streamlit.orion_projection import modeles_disponibles, preparer_projection, projeter_profil
 
 
-def tableau_scenarios(niveau, general, renforcement, modules, weights, scans_par_mission,
-                      prix_lithium, frais_flotte, cadence, production, capital, jours, *, niveau_scan=None):
-    missions, scans = charger_releves()
+def tableau_scenarios(compte, niveau_scan, niveau, parts, scans_par_mission,
+                      prix_lithium, frais_flotte, cadence, production, capital, jours):
     rows = []
     for mode, libelle_mode in (("pve", "JcE"), ("pvp", "JcJ")):
         for kind, libelle_type in (("combat", "Combat"), ("delivery", "Livraison")):
-            preparation = preparer_projection(missions, scans, niveau, mode, kind, general,
-                                              renforcement, modules, weights, niveau_scan=niveau_scan)
+            modeles = modeles_disponibles(kind, niveau)
+            preparation = preparer_projection(compte, niveau_scan, niveau, mode, modeles, parts)
             for etoiles in range(1, 6):
                 for vagues in range(1, 11):
                     projection = projeter_profil(preparation, vagues, etoiles)
@@ -32,10 +31,9 @@ def tableau_scenarios(niveau, general, renforcement, modules, weights, scans_par
                         "Lithium": lithium, "Gain net": net, "Missions/j": rythme,
                         "Net/j": quotidien, "Solde à terme": jours * quotidien - capital,
                         "Amortissement (j)": ceil(capital / quotidien) if quotidien > 0 else None,
-                        "Rapports": projection["n"], "Collectes connues": projection["n_collecte"],
-                        "Niveaux observés": f"{projection['min']}–{projection['max']}",
-                        "Gain extrapolé": projection["extrapole"],
-                        "Lithium extrapolé": projection["scan_extrapole"] or projection["collecte_extrapolee"],
+                        "Meilleur brut": projection["meilleur"], "Meilleure variante": projection["variante"],
+                        **{f"Plafond {nom}": limite for nom, limite in zip(RESOURCES, projection["limites"])},
+                        "Variantes": len(modeles),
                     })
     return pd.DataFrame(rows)
 
@@ -44,7 +42,7 @@ def carte_gains(groupe, borne, unite):
     gains = groupe.pivot(index="Étoiles", columns="Vagues", values="Gain net")
     survol = [
         [f"{fmt(row['Gain net'])} {unite} (net)<br>{fmt(row['Gain brut'])} bruts"
-         f"<br>{fmt(row['Lithium'])} lithium" for _, row in vague.iterrows()]
+         f"<br>Meilleur brut · {fmt(row['Meilleur brut'])}<br>{fmt(row['Lithium'])} lithium" for _, row in vague.iterrows()]
         for _, vague in groupe.sort_values(["Étoiles", "Vagues"]).groupby("Étoiles")
     ]
     fig = go.Figure(go.Heatmap(
@@ -64,6 +62,7 @@ def comparaison_orion(univers, regles):
     st.title("Comparatif Orion")
     st.write("Compare les gains d’un même compte pour les missions JcE et JcJ, de 1 à 5 étoiles et de 1 à 10 vagues.")
     planets, minimum, capital, weights, unite = compte_orion(univers, regles)
+    historique_personnel(univers)
     niveau_compte = int(planets["Scanner"].sum())
     if not niveau_compte:
         st.info("Renseigne ton niveau de scanner ou importe ton compte OGLight pour comparer les missions.")
@@ -72,18 +71,20 @@ def comparaison_orion(univers, regles):
         niveau_scan, niveau = niveaux_mission(prefix, niveau_compte)
         general, renforcement = classe_orion(prefix)
         scans, ratio, unit, fuel, losses, _ = couts_orion(prefix, regles, planets, weights, unite)
-        cadence, jours, production, _ = cadence_orion(prefix, planets, minimum)
-    modules = {code: int(planets[name].sum()) for code, (name, _) in BUILDINGS.items()}
-    table = tableau_scenarios(niveau, general, renforcement, modules, weights, scans,
-                              ratio * unit, fuel * weights[2] + losses, cadence, production, capital, jours,
-                              niveau_scan=niveau_scan)
+        compte = creer_compte(planets, regles, weights, general, renforcement)
+        cadence, jours, production = cadence_orion(prefix, planets, minimum, compte.production)
+    parts = repartition_mixte(prefix)
+    methode_orion(compte, minimum)
+    table = tableau_scenarios(compte, niveau_scan, niveau, parts, scans,
+                              ratio * unit, fuel * weights[2] + losses, cadence, production, capital, jours)
     st.subheader("À difficulté égale")
     st.caption(f"3 étoiles · 3 vagues. Gains en {unite}. Le solde à {jours} jours "
                "déduit l’investissement du compte. Un délai vide indique que la cadence ou le gain net ne permet pas de l’amortir.")
-    st.caption("Les montants projettent les collectes observées. Une ligne fondée sur un seul rapport reprend la répartition des ressources de cette mission.")
+    st.caption("Le gain moyen donne le même poids à chaque variante simulée. La fréquence réelle des offres "
+               "reste inconnue. Le meilleur brut correspond à la variante la plus rentable avec la répartition choisie.")
     reference = table[(table["Étoiles"] == 3) & (table["Vagues"] == 3)]
-    colonnes = ["Mission", *RESOURCES, "Gain brut", "Lithium", "Gain net", "Net/j", "Solde à terme", "Amortissement (j)"]
-    st.dataframe(reference[[*colonnes, "Rapports", "Niveaux observés", "Gain extrapolé"]].round(), hide_index=True, width="stretch")
+    colonnes = ["Mission", "Gain brut", "Meilleur brut", "Gain net", "Net/j", "Amortissement (j)", "Solde à terme", *RESOURCES, "Lithium"]
+    st.dataframe(reference[colonnes].round().rename(columns={"Gain brut": "Brut moyen", "Gain net": "Net moyen"}), hide_index=True, width="stretch")
 
     st.subheader("Gain net par mission")
     st.caption(f"{univers} · Scan {niveau_scan} · Mission niveau {niveau} · Investissement {'minimal ' if minimum else ''}de "
@@ -97,16 +98,13 @@ def comparaison_orion(univers, regles):
             st.markdown(f"**{mission}**")
             st.plotly_chart(carte_gains(groupe, borne, unite), width="stretch", config={"displayModeBar": False})
             repere = groupe.iloc[0]
-            st.caption(f"{repere['Rapports']} rapport(s) de gains · niveaux {repere['Niveaux observés']} · "
-                       f"{repere['Collectes connues']} collecte(s) au coût connu."
-                       + (" Gain extrapolé." if repere["Gain extrapolé"] else "")
-                       + (" Coût du lithium extrapolé." if repere["Lithium extrapolé"] else ""))
+            st.caption(f"{repere['Variantes']} variantes · Meilleur brut simulé · {repere['Meilleure variante']}")
 
     with st.expander("Détail des 200 scénarios"):
         st.caption("Une ligne par combinaison. Clique sur un en-tête pour trier les résultats. "
                    "Les colonnes Métal, Cristal, Deutérium et Lithium sont exprimées en unités de la ressource.")
-        affichage = table.round({col: 0 for col in [*RESOURCES, "Vaisseaux", *colonnes[1:-1]]})
+        st.caption("Les plafonds par ressource attribuent tout le budget à une seule ressource à la fois. "
+                   "Ils ne se cumulent pas et peuvent dépasser ce qu’une offre mixte permet réellement.")
+        affichage = table.round({col: 0 for col in table.select_dtypes("number") if col != "Missions/j"})
         st.dataframe(affichage, hide_index=True, width="stretch",
                      column_config={"Missions/j": st.column_config.NumberColumn(format="%.2f")})
-    st.caption("Ces projections supposent une collecte réussie. Les 200 combinaisons sont simulées "
-               "à partir des mêmes 71 rapports. Leur fréquence d’apparition en jeu reste inconnue.")
