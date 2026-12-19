@@ -98,8 +98,13 @@ def load_data():
     return data, data_pop, cost_v9
 
 # Menu sidebar
+PAGES_ORION = {
+    'Missions Orion (Experiment)': orion,
+    'Comparatif Orion (Experiment)': comparaison_orion,
+}
+
 with st.sidebar:
-    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', 'Missions Orion (Experiment)', 'Comparatif Orion (Experiment)'],
+    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', *PAGES_ORION],
                            icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3', 'stars', 'grid-3x3'], menu_icon='list', default_index=0,
                            styles={
         "container": {"padding": "5!important", "background-color": "#03152A"},
@@ -129,12 +134,8 @@ with st.sidebar:
     
 
 
-if selected == 'Missions Orion':
-    orion(univers, regles)
-    st.stop()
-
-if selected == 'Comparatif Orion':
-    comparaison_orion(univers, regles)
+if selected in PAGES_ORION:
+    PAGES_ORION[selected](univers, regles)
     st.stop()
 
 data, data_pop, cost_v9 = load_data()
