@@ -8,6 +8,25 @@ import numpy as np
 # Les taux choisis par le joueur ne servent qu'à valoriser les gains finaux.
 TAUX = np.array([1., 1.5, 3.])
 MODULES = ("4003", "4004", "4006")
+PALIERS_BOOSTER = (0, *range(10, 41, 5))
+
+
+@dataclass(frozen=True)
+class Boosters:
+    lithium_double: bool = False
+    ressources: int = 0
+    vaisseaux: int = 0
+
+    def __post_init__(self):
+        if self.ressources not in PALIERS_BOOSTER or self.vaisseaux not in PALIERS_BOOSTER:
+            raise ValueError("Bonus attendu de 10 à 40 % par pas de 5, ou 0 sans objet.")
+
+    @property
+    def facteur_lithium(self):
+        return 2 if self.lithium_double else 1
+
+    def cout_unitaire(self, ratio_base):
+        return ratio_base / self.facteur_lithium
 
 
 @dataclass(frozen=True)
@@ -67,10 +86,15 @@ class Compte:
     poids: tuple
     general: bool
     renforcement: float
+    boosters: Boosters = Boosters()
+
+    @property
+    def production_base(self):
+        return production_lithium(self.scanners, self.economie)
 
     @property
     def production(self):
-        return production_lithium(self.scanners, self.economie)
+        return self.production_base * self.boosters.facteur_lithium
 
 
 def preparer_projection(compte, scan, niveau, mode, modeles, parts):
@@ -85,13 +109,16 @@ def preparer_projection(compte, scan, niveau, mode, modeles, parts):
     multiplicateur = 2 if mode == "pvp" else 1
     if compte.general:
         multiplicateur += (2 if mode == "pvp" else .5) * (1 + compte.renforcement / 100)
-    production = compte.production
+    # Le lithium gratuit augmente la capacité, sans renchérir le scan ou la collecte.
+    production = compte.production_base
     # Hypothèse de coût pour une collecte complète, hors partage avec des alliés.
     collecte = production * niveau / (4 * total)
     base = collecte * .0306 * compte.economie * multiplicateur
     conversion = (1 + .002 * np.array([compte.modules[k] for k in MODULES])) / TAUX
+    conversion *= 1 + compte.boosters.ressources / 100
     # Les vaisseaux sont valorisés avec la composition d'un chasseur léger.
     valeur_flotte = .75 * (1 + .002 * compte.modules["4001"]) * (3 * compte.poids[0] + compte.poids[1]) / 4.5
+    valeur_flotte *= 1 + compte.boosters.vaisseaux / 100
     profils = dict(zip(("metal", "cristal", "deuterium", "flotte"), np.eye(4)))
     profils["mixte"] = parts
     budgets = np.array([base * m.coefficient for m in modeles])

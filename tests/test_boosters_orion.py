@@ -1,0 +1,63 @@
+import unittest
+from dataclasses import replace
+
+import numpy as np
+
+from pages_streamlit.orion import bilan_mission, cadence_soutenable
+from pages_streamlit.orion_projection import (
+    Boosters, Compte, Modele, PALIERS_BOOSTER, preparer_projection, projeter_profil,
+)
+
+
+class BoostersOrionTest(unittest.TestCase):
+    compte = Compte((38,) * 3 + (37,) * 12, 10, {"4001": 10, "4003": 20, "4004": 30, "4006": 40},
+                    (1, 1.5, 3), False, 0)
+
+    def simuler(self, boosters, modeles=(Modele("Mixte", 14),)):
+        compte = replace(self.compte, boosters=boosters)
+        preparation = preparer_projection(compte, 558, 491, "pve", modeles, (.25, .25, .25, .25))
+        return projeter_profil(preparation, 3, 3)
+
+    def test_paliers_independants(self):
+        self.assertEqual(PALIERS_BOOSTER, (0, 10, 15, 20, 25, 30, 35, 40))
+        for invalide in (-5, 5, 12, 45):
+            with self.assertRaises(ValueError):
+                Boosters(ressources=invalide)
+            with self.assertRaises(ValueError):
+                Boosters(vaisseaux=invalide)
+        base = self.simuler(Boosters())
+        for res in PALIERS_BOOSTER:
+            for flotte in PALIERS_BOOSTER:
+                with self.subTest(res=res, flotte=flotte):
+                    gain = self.simuler(Boosters(ressources=res, vaisseaux=flotte))
+                    for cle in ("ressources", "limites"):
+                        np.testing.assert_allclose(gain[cle], base[cle] * (1 + res / 100))
+                    self.assertAlmostEqual(gain["vaisseaux"], base["vaisseaux"] * (1 + flotte / 100))
+                    self.assertAlmostEqual(gain["brut"], gain["ressources"] @ self.compte.poids + gain["vaisseaux"])
+                    self.assertEqual(gain["collecte"], base["collecte"])
+                    self.assertEqual(gain["scan"], base["scan"])
+
+    def test_meilleure_variante_apres_bonus(self):
+        modeles = (Modele("Métal", 13, "metal"), Modele("Flotte", 16, "flotte"))
+        base = self.simuler(Boosters(), modeles)
+        gain = self.simuler(Boosters(vaisseaux=40), modeles)
+        self.assertEqual(base["variante"], "Métal")
+        self.assertEqual(gain["variante"], "Flotte")
+        self.assertAlmostEqual(gain["meilleur"], gain["vaisseaux"] * 2)
+        np.testing.assert_array_equal(gain["limites"], base["limites"])
+
+    def test_lithium_double_sans_surcout(self):
+        objet = Boosters(lithium_double=True)
+        compte = replace(self.compte, boosters=objet)
+        self.assertEqual(compte.production, self.compte.production * 2)
+        base = self.simuler(Boosters())
+        double = self.simuler(objet)
+        for cle in ("scan", "collecte", "brut", "meilleur", "vaisseaux", "ressources", "limites"):
+            np.testing.assert_array_equal(double[cle], base[cle])
+        lithium, net = bilan_mission(base, 2, 3, 700)
+        besoin, net_double = bilan_mission(double, 2, objet.cout_unitaire(3), 700)
+        self.assertEqual(besoin, lithium)
+        self.assertAlmostEqual(net_double, net + lithium * 1.5)
+        cadence = cadence_soutenable(100, self.compte.production, lithium)
+        self.assertEqual(cadence_soutenable(100, compte.production, lithium), 2 * cadence)
+        self.assertEqual(cadence_soutenable(1, compte.production, lithium), 1)
