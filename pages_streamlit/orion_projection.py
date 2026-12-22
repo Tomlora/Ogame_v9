@@ -99,8 +99,8 @@ class Compte:
 
 
 def preparer_projection(compte, scan, niveau, mode, modeles, parts):
-    """Précalcule chaque variante à une étoile et une vague, avant pondération."""
-    total = sum(compte.scanners)
+    """Prépare les facteurs des variantes communs à toutes les difficultés."""
+    total = int(sum(compte.scanners))
     if not 1 <= scan <= total or niveau < 1 or compte.economie <= 0:
         raise ValueError("Vérifie les niveaux et la vitesse économique.")
     if not modeles or any(niveau < m.niveau_min for m in modeles):
@@ -112,42 +112,55 @@ def preparer_projection(compte, scan, niveau, mode, modeles, parts):
         multiplicateur += (2 if mode == "pvp" else .5) * (1 + compte.renforcement / 100)
     # Le lithium gratuit augmente la capacité, sans renchérir le scan ou la collecte.
     production = compte.production_base
-    # Hypothèse de coût pour une collecte complète, hors partage avec des alliés.
-    collecte = production * niveau / (4 * total)
-    base = collecte * .0306 * compte.economie * multiplicateur
-    bonus_batiments = .002 * np.array([compte.modules[k] for k in MODULES])
-    conversion = (1 + bonus_batiments + compte.boosters.ressources / 100) / TAUX
+    bonus_milliemes = 2 * np.array([compte.modules[k] for k in MODULES]) + 10 * compte.boosters.ressources
     # Les vaisseaux sont valorisés avec la composition d'un chasseur léger.
     valeur_flotte = .75 * (1 + .002 * compte.modules["4001"]) * (3 * compte.poids[0] + compte.poids[1]) / 4.5
     valeur_flotte *= 1 + compte.boosters.vaisseaux / 100
     profils = dict(zip(("metal", "cristal", "deuterium", "flotte"), np.eye(4)))
     profils["mixte"] = parts
-    budgets = np.array([base * m.coefficient for m in modeles])
     fractions = np.array([profils[m.profil] for m in modeles])
-    ressources = budgets[:, None] * fractions[:, :3] * conversion
-    flotte = budgets * fractions[:, 3] * valeur_flotte
-    bruts = ressources @ compte.poids + flotte
     # Une borne par ressource, en lui attribuant tout le budget d'une offre mixte.
     possibles = np.array([np.ones(3) if m.profil == "mixte" else profils[m.profil][:3] for m in modeles])
-    limites = (budgets[:, None] * possibles * conversion).max(axis=0)
     return {
         "scan": production * scan / (2 * total),
-        "collecte": collecte,
-        "ressources": ressources.mean(axis=0),
-        "limites": limites,
-        "vaisseaux": flotte.mean(),
-        "brut": bruts.mean(),
-        "meilleur": bruts.max(),
-        "variante": modeles[bruts.argmax()].nom,
+        "production_niveau": production * int(niveau),
+        "total": total,
+        "coefficients": np.array([m.coefficient for m in modeles], dtype=float) * compte.economie * multiplicateur,
+        "milliemes": 1000 + bonus_milliemes,
+        "fractions": fractions,
+        "possibles": possibles,
+        "mono": np.array([m.profil in ("metal", "cristal", "deuterium") for m in modeles]),
+        "valeur_flotte": valeur_flotte,
+        "poids": compte.poids,
+        "modeles": modeles,
     }
 
 
 def projeter_profil(preparation, vagues, etoiles):
     if not 1 <= vagues <= 10 or not 1 <= etoiles <= 5:
         raise ValueError("La simulation couvre 1 à 10 vagues et 1 à 5 étoiles.")
-    facteur = etoiles * vagues * (vagues + 50) / 51
+    # Arrondir le coût d'une vague au plus proche, les demi-unités vers le haut.
+    total = preparation["total"]
+    lithium = (preparation["production_niveau"] * etoiles + 2 * total) // (4 * total)
+    # 0,0306 / 51 = 3 / 5000. Diviser en dernier évite de perdre une unité entière.
+    numerateurs = preparation["coefficients"] * lithium * (vagues + 50) * 3
+    montants = numerateurs[:, None] * preparation["milliemes"] / (5_000_000 * TAUX)
+    # Hypothèse issue des gains observés sur les missions à ressource unique.
+    # Les parts saisies pour une offre mixte portent sur la mission complète.
+    mono = preparation["mono"]
+    montants[mono] = np.floor(montants[mono])
+    montants *= vagues
+    fractions = preparation["fractions"]
+    ressources = montants * fractions[:, :3]
+    flotte = numerateurs / 5000 * vagues * fractions[:, 3] * preparation["valeur_flotte"]
+    bruts = ressources @ preparation["poids"] + flotte
     return {
-        **preparation,
-        **{key: preparation[key] * facteur for key in ("ressources", "limites", "vaisseaux", "brut", "meilleur")},
-        "collecte": preparation["collecte"] * etoiles * vagues,
+        "scan": preparation["scan"],
+        "collecte": lithium * vagues,
+        "ressources": ressources.mean(axis=0),
+        "limites": (montants * preparation["possibles"]).max(axis=0),
+        "vaisseaux": flotte.mean(),
+        "brut": bruts.mean(),
+        "meilleur": bruts.max(),
+        "variante": preparation["modeles"][bruts.argmax()].nom,
     }
