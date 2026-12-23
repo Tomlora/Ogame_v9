@@ -4,13 +4,13 @@ from collections import Counter
 
 import streamlit as st
 
-from pages_streamlit.lootbox_calcul import AM_PAR_LOOTBOX, budget, catalogue, cout_objectif, cumul
+from pages_streamlit.lootbox_calcul import AM_PAR_LOOTBOX, Ressources, budget, catalogue, cout_objectif, cumul
 from pages_streamlit.orion import BUILDINGS
 
 
 STYLE_LOOTBOX = """
 <style>
-.st-key-loot_metal input {
+.st-key-loot_metal input, .st-key-loot_stocks input {
     font-variant-numeric: tabular-nums;
     font-size: 1rem;
     word-spacing: .12em;
@@ -38,15 +38,14 @@ STYLE_LOOTBOX = """
 """
 
 
-# Le champ Streamlit reste responsable de la validation et de l'état de session.
+# Les champs Streamlit restent responsables de la validation et de l'état de session.
 # Seul l'affichage des milliers doit réagir à chaque frappe, côté navigateur.
 JS_MILLIERS = r"""
 export default function() {
-    const champ = document.querySelector(".st-key-loot_metal input");
-    if (!champ) return;
-    champ.inputMode = "numeric";
+    const champs = document.querySelectorAll(".st-key-loot_metal input, .st-key-loot_stocks input");
 
     function effacer(event) {
+        const champ = event.currentTarget;
         const i = champ.selectionStart;
         if (i !== champ.selectionEnd) return;
         // En bord de groupe, effacer le chiffre voisin avec le séparateur.
@@ -57,6 +56,7 @@ export default function() {
     }
 
     function formater(event) {
+        const champ = event.currentTarget;
         const texte = champ.value;
         if (event.isComposing) return;
         if (!/^[0-9\u00a0]*$/.test(texte) && !/^\d{1,3}(?:[.\s]\d{3})+$/.test(texte.trim())) return;
@@ -69,18 +69,57 @@ export default function() {
         champ.setSelectionRange(position, position);
     }
 
-    champ.addEventListener("beforeinput", effacer);
-    champ.addEventListener("input", formater);
-    return () => {
+    champs.forEach(champ => {
+        champ.inputMode = "numeric";
+        champ.addEventListener("beforeinput", effacer);
+        champ.addEventListener("input", formater);
+    });
+    return () => champs.forEach(champ => {
         champ.removeEventListener("beforeinput", effacer);
         champ.removeEventListener("input", formater);
-    };
+    });
 }
 """
 
 
 def fmt(valeur):
     return f"{valeur:,}".replace(",", "\u00a0")
+
+
+def lire_montant(texte, libelle):
+    texte = texte.strip()
+    if not texte:
+        return 0
+    if not re.fullmatch(r"[0-9]+|[0-9]{1,3}(?:[.\s][0-9]{3})+", texte):
+        raise ValueError(f"{libelle} doit être un nombre entier sans signe, par exemple 1 000 000.")
+    return int(re.sub(r"[.\s]", "", texte))
+
+
+NOMS_RESSOURCES = ("Métal", "Cristal", "Deutérium")
+
+
+def vider_stocks():
+    for ressource in Ressources._fields:
+        st.session_state[f"loot_stock_{ressource}"] = ""
+
+
+def saisir_stocks():
+    with st.expander("Ressources disponibles", icon=":material/inventory_2:", key="loot_stocks"):
+        st.caption("Indique les ressources que tu peux consacrer à l’ensemble de tes objectifs. "
+                   "Laisse les champs vides pour partir de zéro.")
+        valeurs = [
+            colonne.text_input(nom, placeholder="0", key=f"loot_stock_{ressource}",
+                               max_chars=40, persist_state="session")
+            for colonne, nom, ressource in zip(st.columns(3), NOMS_RESSOURCES, Ressources._fields)
+        ]
+        st.button("Remettre les stocks à zéro", key="loot_vider_stocks", on_click=vider_stocks,
+                  icon=":material/restart_alt:", type="tertiary")
+    try:
+        return Ressources(*(lire_montant(valeur, f"Le stock de {nom.lower()}")
+                            for valeur, nom in zip(valeurs, NOMS_RESSOURCES)))
+    except ValueError as erreur:
+        st.error(str(erreur))
+        return None
 
 
 def niveaux_oglight(export, code, recherche):
@@ -224,6 +263,7 @@ def lootbox(data):
                                   key="loot_cristal", persist_state="session")
     taux_d = deut.number_input("Deutérium pour 3 métal", 0.01, 1.0, 0.89, 0.01,
                                key="loot_deut", persist_state="session")
+    stocks = saisir_stocks()
     with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
         st.subheader("Objectifs", width="content")
         st.button("Ajouter un objectif", icon=":material/add:", on_click=ajouter_objectifs, key="loot_ajouter")
@@ -233,21 +273,23 @@ def lootbox(data):
         with st.container(border=True):
             objectifs.append(saisir_objectif(groupes, numero))
 
-    afficher_resultats(objectifs, saisie, taux_c, taux_d)
+    if stocks is not None:
+        afficher_resultats(objectifs, saisie, taux_c, taux_d, stocks)
     separer_milliers = st.components.v2.component("lootbox_milliers", js=JS_MILLIERS)
     separer_milliers(key="loot_separateurs")
     st.warning("Ces estimations sont fournies à titre indicatif. Avant tout achat, nous te conseillons "
                "de vérifier toi-même les coûts, le contenu des lootboxes et les taux du marchand en jeu.")
 
 
-def afficher_resultats(objectifs, saisie, taux_c, taux_d):
+def afficher_resultats(objectifs, saisie, taux_c, taux_d, stocks):
     if not saisie:
         st.info("Indique le métal reçu par lootbox pour calculer le nombre de boîtes et le coût en AM.")
         return
-    if not re.fullmatch(r"[0-9]+|[0-9]{1,3}(?:[.\s][0-9]{3})+", saisie):
-        st.error("Saisis une quantité entière de métal, par exemple 1 000 000 000.")
+    try:
+        metal = lire_montant(saisie, "Le métal par lootbox")
+    except ValueError as erreur:
+        st.error(str(erreur))
         return
-    metal = int(re.sub(r"[.\s]", "", saisie))
     if not metal:
         st.error("La quantité de métal par lootbox doit être positive.")
         return
@@ -256,30 +298,36 @@ def afficher_resultats(objectifs, saisie, taux_c, taux_d):
         return
 
     total = cumul(cout for _, _, _, cout in objectifs)
-    plan = budget(total, metal, taux_c, taux_d)
+    plan = budget(total, metal, taux_c, taux_d, stocks)
     with st.container(key="loot_resultat"):
         boites, prix = st.columns([1, 1.25])
         boites.metric("Lootboxes de métal à acheter", fmt(plan.nombre))
         prix.metric("Coût total des lootboxes", f"{fmt(plan.antimatiere)} AM")
-        st.caption(f"{fmt(AM_PAR_LOOTBOX)} AM par lootbox · Hors appels au marchand")
+        precision = "Stocks déduits · " if any(stocks) else ""
+        st.caption(f"{precision}{fmt(AM_PAR_LOOTBOX)} AM par lootbox · Hors appels au marchand")
 
     st.subheader("Ressources et échanges")
     with st.container(key="loot_ressources", horizontal=True, horizontal_alignment="distribute"):
-        st.metric("Métal nécessaire", fmt(plan.metal), width="content")
-        st.metric("Métal obtenu", fmt(plan.nombre * metal), width="content")
+        st.metric("Métal manquant" if any(stocks) else "Métal nécessaire", fmt(plan.metal_manquant), width="content")
+        st.metric("Métal des lootboxes", fmt(plan.nombre * metal), width="content")
         st.metric("Métal restant", fmt(plan.reste), width="content")
     aligner = st.column_config.TextColumn(alignment="right")
-    st.dataframe({
-        "Ressource": ["Métal", "Cristal", "Deutérium"],
-        "Quantité nécessaire": [fmt(montant) for montant in total],
-        "Métal à prévoir": [fmt(plan.a_garder), fmt(plan.pour_cristal), fmt(plan.pour_deuterium)],
-        "Action": ["Conserver", "Échanger", "Échanger"],
-    }, column_config={"Quantité nécessaire": aligner, "Métal à prévoir": aligner}, hide_index=True)
+    montants = {
+        "Besoin total": [fmt(montant) for montant in total],
+        "En stock": [fmt(montant) for montant in stocks],
+        "À compléter": [fmt(montant) for montant in total.manquantes(stocks)],
+        "Métal à échanger": ["—", fmt(plan.pour_cristal), fmt(plan.pour_deuterium)],
+    }
+    st.dataframe({"Ressource": list(NOMS_RESSOURCES), **montants},
+                 column_config={nom: aligner for nom in montants}, hide_index=True)
+    if any(stocks):
+        st.caption("Ton métal sert d’abord aux objectifs, puis aux échanges. "
+                   "Les surplus de cristal et de deutérium restent en stock.")
     with st.expander("Détail par objectif"):
         st.dataframe([
             {"Objectif": nom, "Niveaux à acheter": niveaux, "Quantité": quantite,
              "Métal": fmt(cout.metal), "Cristal": fmt(cout.cristal), "Deutérium": fmt(cout.deuterium)}
             for nom, niveaux, quantite, cout in objectifs
         ], column_config={nom: aligner for nom in ("Métal", "Cristal", "Deutérium")}, hide_index=True)
-    st.caption("Le calcul additionne tous les objectifs avant d’arrondir le nombre de lootboxes au supérieur. "
-               "Il ne tient pas compte des stocks, de la capacité des hangars ni de l’énergie.")
+    st.caption("Le calcul déduit les stocks une seule fois du total des objectifs, puis arrondit le nombre "
+               "de lootboxes au supérieur. La capacité des hangars et l’énergie sont hors calcul.")

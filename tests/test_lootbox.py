@@ -59,6 +59,26 @@ class CalculLootboxTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 budget(Ressources(1, 2, 3), *params)
 
+    def test_stocks_deduits_une_fois_avant_les_echanges(self):
+        cout = cumul([Ressources(60, 15, 0), Ressources(40, 15, 10)])
+        plan = budget(cout, 10, 2, 1, stocks=Ressources(110, 27, 8))
+        # Les échanges coûtent 5 et 6 unités de métal. Il en reste 10 en stock
+        # après avoir réservé les 100 unités destinées aux objectifs.
+        self.assertEqual((plan.pour_cristal, plan.pour_deuterium), (5, 6))
+        self.assertEqual(plan.metal_manquant, 1)
+        self.assertEqual((plan.nombre, plan.antimatiere, plan.reste), (1, 60_000, 9))
+        exact = budget(cout, 10, 2, 1, stocks=Ressources(111, 27, 8))
+        self.assertEqual((exact.nombre, exact.antimatiere, exact.reste), (0, 0, 0))
+
+    def test_surplus_conserves_et_stock_invalide(self):
+        cout = Ressources(100, 25, 30)
+        plan = budget(cout, 10, 2, 1, stocks=Ressources(120, 26, 40))
+        self.assertEqual((plan.nombre, plan.reste), (0, 20))
+        plan = budget(cout, 10, 2, 1, stocks=Ressources(90, 1_000, 1_000))
+        self.assertEqual((plan.nombre, plan.pour_cristal, plan.pour_deuterium), (1, 0, 0))
+        with self.assertRaises(ValueError):
+            budget(cout, 10, 2, 1, stocks=Ressources(0, -1, 0))
+
     def test_oglight_astres_incomplets_et_recherche_commune(self):
         export = {"myPlanets": {
             "a": {"type": "planet", "1": 47, "124": 25},
@@ -116,12 +136,43 @@ class OngletLootboxTest(unittest.TestCase):
         ordre = [element.type for element in app.main]
         self.assertLess(max(i for i, t in enumerate(ordre) if t == "number_input"), ordre.index("metric"))
         self.assertLess(ordre.index("metric"), ordre.index("dataframe"))
-        detail = app.expander[0].dataframe[0].value.iloc[0]
+        detail = next(e for e in app.expander if e.label == "Détail par objectif").dataframe[0].value.iloc[0]
         self.assertEqual(detail["Objectif"], "Astrophysique")
         self.assertEqual(detail["Niveaux à acheter"], "30 à 31")
         self.assertEqual(" ".join(detail["Métal"].split()), "122 884 214 300")
         self.assertEqual(" ".join(detail["Cristal"].split()), "245 768 428 600")
         self.assertEqual(" ".join(detail["Deutérium"].split()), "122 884 214 300")
+
+    @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
+    def test_stocks_saisie_persistance_et_remise_a_zero(self, _):
+        app = AppTest.from_file("cout_v9.py", default_timeout=30).run()
+        self.ouvrir(app)
+        self.assertEqual([champ.label for champ in app.text_input if champ.key.startswith("loot_stock_")],
+                         ["Métal", "Cristal", "Deutérium"])
+        app.text_input(key="loot_metal").set_value("1000")
+        app.selectbox(key="loot_0_groupe").select("Recherche")
+        app.number_input(key="loot_0_cible").set_value(1)
+        app.number_input(key="loot_cristal").set_value(2.0)
+        app.number_input(key="loot_deut").set_value(1.0)
+        sans_stocks = self.ouvrir(app)
+        self.assertEqual(sans_stocks["Lootboxes de métal à acheter"], "28")
+        app.text_input(key="loot_stock_metal").set_value("5 000")
+        app.text_input(key="loot_stock_cristal").set_value("6.000")
+        app.text_input(key="loot_stock_deuterium").set_value("3\u00a0000")
+        mesures = self.ouvrir(app)
+        self.assertEqual(mesures["Lootboxes de métal à acheter"], "5")
+        self.assertEqual(mesures["Coût total des lootboxes"], "300 000 AM")
+        manque = app.dataframe[0].value["À compléter"]
+        self.assertEqual([" ".join(v.split()) for v in manque], ["0", "2 000", "1 000"])
+        self.ouvrir(app, "Fusion 2026")
+        self.assertEqual(self.ouvrir(app), mesures)
+        app.text_input(key="loot_stock_metal").set_value("-1")
+        self.assertFalse(self.ouvrir(app))
+        self.assertTrue(app.error)
+        app.text_input(key="loot_stock_metal").set_value("11 000")
+        self.assertEqual(self.ouvrir(app)["Coût total des lootboxes"], "0 AM")
+        app.button(key="loot_vider_stocks").click()
+        self.assertEqual(self.ouvrir(app), sans_stocks)
 
     @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
     def test_menu_cumul_modification_et_suppression(self, _):

@@ -14,6 +14,9 @@ class Ressources(NamedTuple):
     cristal: int
     deuterium: int
 
+    def manquantes(self, stocks):
+        return Ressources(*(max(0, cout - stock) for cout, stock in zip(self, stocks)))
+
 
 @dataclass(frozen=True)
 class Technologie:
@@ -123,14 +126,19 @@ class Budget:
     pour_cristal: int
     pour_deuterium: int
     par_lootbox: int
+    stock_metal: int = 0
 
     @property
     def metal(self):
         return self.a_garder + self.pour_cristal + self.pour_deuterium
 
     @property
+    def metal_manquant(self):
+        return max(0, self.metal - self.stock_metal)
+
+    @property
     def nombre(self):
-        return (self.metal + self.par_lootbox - 1) // self.par_lootbox
+        return (self.metal_manquant + self.par_lootbox - 1) // self.par_lootbox
 
     @property
     def antimatiere(self):
@@ -138,14 +146,18 @@ class Budget:
 
     @property
     def reste(self):
-        return self.nombre * self.par_lootbox - self.metal
+        return self.stock_metal + self.nombre * self.par_lootbox - self.metal
 
 
-def budget(cout, par_lootbox, taux_cristal, taux_deuterium):
+def budget(cout, par_lootbox, taux_cristal, taux_deuterium, stocks=Ressources(0, 0, 0)):
     if par_lootbox <= 0 or taux_cristal <= 0 or taux_deuterium <= 0:
         raise ValueError("Le contenu de la lootbox et les taux doivent être positifs.")
-    # On réserve du métal entier pour chaque échange, une fois les objectifs réunis.
+    if min(stocks) < 0:
+        raise ValueError("Les stocks ne peuvent pas être négatifs.")
+    # Seuls les manques en cristal et deutérium sont échangés. Le métal en stock
+    # couvre à la fois le métal à garder et les deux échanges, avant tout achat.
+    manque = cout.manquantes(stocks)
     return Budget(cout.metal,
-                  ceil(3 * cout.cristal / Fraction(str(taux_cristal))),
-                  ceil(3 * cout.deuterium / Fraction(str(taux_deuterium))),
-                  par_lootbox)
+                  ceil(3 * manque.cristal / Fraction(str(taux_cristal))),
+                  ceil(3 * manque.deuterium / Fraction(str(taux_deuterium))),
+                  par_lootbox, stocks.metal)
