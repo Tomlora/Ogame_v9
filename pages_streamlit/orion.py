@@ -370,11 +370,14 @@ def methode_orion():
                  "utilisent la production de base.")
         st.write("Production horaire de base par planète = 15,36 × économie × niveau × 1,1ⁿⁱᵛᵉᵃᵘ, arrondie à l’inférieur. "
                  "Scan = production × niveau du scan / (2 × total des scanners). "
-                 "Collecte solo = production × niveau de mission × étoiles × vagues / (4 × total des scanners).")
+                 "Collecte solo par vague = production × niveau de mission × étoiles / (4 × total des scanners). "
+                 "Le simulateur arrondit ce coût à l’unité la plus proche avant de multiplier par le nombre de vagues.")
         st.write("Budget estimé = collecte × 0,0306 × économie × (vagues + 50) / 51 × coefficient de variante "
                  "× bonus de mode et de classe. Chaque niveau spécialisé ajoute 0,2 %. "
                  "La flotte vaut 75 % de sa part du budget, au ratio d’un chasseur léger.")
-        st.caption("Hors objets trouvés, expérience, artefacts et remboursements de lithium.")
+        st.caption("Pour une ressource unique, le gain est arrondi à l’entier inférieur par vague. "
+                   "Pour une mission mixte, les parts sont estimées sur l’ensemble de la mission. "
+                   "Hors objets trouvés, expérience, artefacts et remboursements de lithium.")
 
 
 def offres_personnelles(export, univers):

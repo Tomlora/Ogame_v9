@@ -52,8 +52,38 @@ class BoostersOrionTest(unittest.TestCase):
         base = simuler(0, 0)
         gain = simuler(200, 40)
         # 200 niveaux à 0,2 % et un objet à 40 % donnent un bonus total de 80 %.
-        self.assertAlmostEqual(gain["ressources"][2], base["ressources"][2] * 1.8)
+        avant_bonus = base["collecte"] * .0306 * self.compte.economie * 2 * 13 / 3
+        self.assertEqual(base["ressources"][2], int(avant_bonus))
+        self.assertEqual(gain["ressources"][2], int(avant_bonus * 1.8))
         np.testing.assert_array_equal(gain["ressources"], gain["limites"])
+
+    def test_arrondi_collecte_par_vague(self):
+        compte = replace(self.compte, scanners=(40,) * 16)
+        for niveau, etoiles, vagues, attendu in (
+            (670, 5, 3, 17_466_399),  # 5 822 132,5 arrondi à 5 822 133 par vague
+            (718, 2, 5, 12_478_480),
+            (754, 4, 4, 20_966_628),
+        ):
+            with self.subTest(niveau=niveau):
+                modeles = modeles_disponibles("delivery", niveau)
+                prep = preparer_projection(compte, 640, niveau, "pve", modeles, (1, 0, 0, 0))
+                self.assertEqual(projeter_profil(prep, vagues, etoiles)["collecte"], attendu)
+
+    def test_cristal_par_vague_et_moyenne_des_variantes(self):
+        compte = replace(self.compte, scanners=(40,) * 16, modules={**self.compte.modules, "4004": 193})
+        modeles = modeles_disponibles("delivery", 640)
+
+        def simuler(selection):
+            prep = preparer_projection(compte, 640, 640, "pvp", selection, (.25, .25, .25, .25))
+            return projeter_profil(prep, vagues=3, etoiles=4)
+
+        detail = [simuler([m]) for m in modeles]
+        cristal = next(g for m, g in zip(modeles, detail) if m.profil == "cristal")
+        self.assertEqual(cristal["ressources"][1], 101_969_649)
+        ensemble = simuler(modeles)
+        self.assertAlmostEqual(ensemble["brut"], np.mean([g["brut"] for g in detail]))
+        self.assertEqual(ensemble["meilleur"], max(g["brut"] for g in detail))
+        np.testing.assert_array_equal(ensemble["limites"], np.max([g["limites"] for g in detail], axis=0))
 
     def test_rencontre_intermediaire_repartition_variable(self):
         rencontres = {m.nom: m for m in modeles_disponibles("combat", 853) if "d’extraterrestres" in m.nom}
