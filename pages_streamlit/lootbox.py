@@ -163,6 +163,14 @@ def lootbox(data):
             couts.append(saisir_objectif(groupes, numero))
     st.button("Ajouter un objectif", icon=":material/add:", on_click=ajouter_objectifs, key="loot_ajouter")
 
+    afficher_resultats(resume, couts, saisie, taux_c, taux_d)
+    st.caption("Le classeur de l’application n’intègre pas la mise à jour Orion. "
+               "Les coûts des bâtiments Orion proviennent du simulateur Orion.")
+    st.warning("Ces estimations sont fournies à titre indicatif. Avant tout achat, nous te conseillons "
+               "de vérifier toi-même les coûts, le contenu des lootboxes et les taux du marchand en jeu.")
+
+
+def afficher_resultats(resume, couts, saisie, taux_c, taux_d):
     if not saisie:
         resume.info("Indique la quantité de métal reçue par lootbox pour obtenir le nombre de boîtes et le coût en AM.")
         return

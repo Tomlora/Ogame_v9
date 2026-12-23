@@ -84,6 +84,23 @@ class OngletLootboxTest(unittest.TestCase):
         return {m.label: " ".join(m.value.split()) for m in app.metric}
 
     @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
+    def test_avertissement_en_bas_de_page_avec_et_sans_estimation(self, _):
+        app = AppTest.from_file("cout_v9.py", default_timeout=30).run()
+        self.ouvrir(app)
+        app.selectbox(key="loot_0_nom_Bâtiment").select("Scanner")
+        app.number_input(key="loot_0_cible").set_value(2)
+        for saisie in ("", "0", "100"):
+            with self.subTest(metal=saisie):
+                app.text_input(key="loot_metal").set_value(saisie)
+                mesures = self.ouvrir(app)
+                self.assertEqual(bool(mesures), saisie == "100")
+                self.assertIn("simulateur Orion", app.main.caption[-1].value)
+                dernier = list(app.main.children.values())[-1]
+                self.assertEqual(dernier.type, "warning")
+                self.assertIn("à titre indicatif", dernier.value)
+                self.assertIn("vérifier toi-même", dernier.value)
+
+    @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
     def test_menu_cumul_modification_et_suppression(self, _):
         app = AppTest.from_file("cout_v9.py", default_timeout=30).run()
         self.ouvrir(app)
