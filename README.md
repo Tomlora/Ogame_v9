@@ -23,6 +23,11 @@ Par conséquent, j'ai proposé un dashboard streamlit permettant d'aider les jou
 
 ## Fonctionnalités
 
+- **Lootbox** calcule combien de boîtes de métal acheter pour financer un ou plusieurs bâtiments et recherches, formes de vie comprises. Chaque boîte coûte **60 000 AM**, hors appels au marchand.
+  - Saisis le métal reçu par boîte et ajuste les taux de cristal et de deutérium pour 3 unités de métal.
+  - Pour acheter uniquement le niveau 47 sur 16 planètes, laisse le niveau actuel vide, vise 47 et indique une quantité de 16. Pour passer de 47 à 50, indique les deux niveaux.
+  - L’import facultatif d’un export JSON OGLight regroupe les niveaux de départ des bâtiments classiques et reprend une seule fois les recherches du compte. Les objectifs FdV et les réductions se saisissent à la main.
+
 - Calcul du cout d'un batiment ou d'une recherche de la nouvelle version, en prenant en compte les réductions de constructions possibles que peuvent obtenir les joueurs.
 
  <p align="center">

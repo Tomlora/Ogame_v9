@@ -19,6 +19,7 @@ from pages_streamlit.calcul_bonus_t3 import calcul_bonus
 from pages_streamlit.prod_planete import calcul_prod
 from pages_streamlit.scanner_ina import inactif
 from pages_streamlit.fusion import repartition_fusion
+from pages_streamlit.lootbox import lootbox
 from pages_streamlit.orion import orion
 from pages_streamlit.orion_comparaison import comparaison_orion
 from pages_streamlit.univers import catalogue_univers, parametres_univers
@@ -104,8 +105,8 @@ PAGES_ORION = {
 }
 
 with st.sidebar:
-    selected = option_menu('Menu', ['Cout v11', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', *PAGES_ORION],
-                           icons=["currency-dollar", 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3', 'stars', 'grid-3x3'], menu_icon='list', default_index=0,
+    selected = option_menu('Menu', ['Cout v11', 'Lootbox', 'Population', 'Production', 'Scanner inactif', 'Slot recherche', 'Expedition', 'Reduction cout', 'Fusion 2026', *PAGES_ORION],
+                           icons=["currency-dollar", 'box-seam', 'people-fill', 'file-spreadsheet', 'search', 'gear', 'send', 'graph-down-arrow', 'diagram-3', 'stars', 'grid-3x3'], menu_icon='list', default_index=0,
                            styles={
         "container": {"padding": "5!important", "background-color": "#03152A"},
         "icon": {"color": "#0083B9", "font-size": "28px"}, 
@@ -115,6 +116,10 @@ with st.sidebar:
     
 if selected == 'Fusion 2026':
     repartition_fusion()
+    st.stop()
+
+if selected == 'Lootbox':
+    lootbox(load_data()[0])
     st.stop()
 
 with st.sidebar:
