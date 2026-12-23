@@ -94,11 +94,34 @@ class OngletLootboxTest(unittest.TestCase):
                 app.text_input(key="loot_metal").set_value(saisie)
                 mesures = self.ouvrir(app)
                 self.assertEqual(bool(mesures), saisie == "100")
-                self.assertIn("simulateur Orion", app.main.caption[-1].value)
+                self.assertFalse(any("classeur" in texte.value for texte in app.main.caption))
                 dernier = list(app.main.children.values())[-1]
                 self.assertEqual(dernier.type, "warning")
                 self.assertIn("à titre indicatif", dernier.value)
                 self.assertIn("vérifier toi-même", dernier.value)
+
+    @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
+    def test_budget_sous_les_objectifs_avant_les_ressources(self, _):
+        app = AppTest.from_file("cout_v9.py", default_timeout=30).run()
+        self.ouvrir(app)
+        app.text_input(key="loot_metal").set_value("100\u00a0000\u00a0000")
+        app.selectbox(key="loot_0_groupe").select("Recherche")
+        app.number_input(key="loot_0_actuel").set_value(29)
+        app.number_input(key="loot_0_cible").set_value(31)
+        mesures = self.ouvrir(app)
+        self.assertEqual(list(mesures.items())[:2], [
+            ("Lootboxes de métal à acheter", "9 491"),
+            ("Coût total des lootboxes", "569 460 000 AM"),
+        ])
+        ordre = [element.type for element in app.main]
+        self.assertLess(max(i for i, t in enumerate(ordre) if t == "number_input"), ordre.index("metric"))
+        self.assertLess(ordre.index("metric"), ordre.index("dataframe"))
+        detail = app.expander[0].dataframe[0].value.iloc[0]
+        self.assertEqual(detail["Objectif"], "Astrophysique")
+        self.assertEqual(detail["Niveaux à acheter"], "30 à 31")
+        self.assertEqual(" ".join(detail["Métal"].split()), "122 884 214 300")
+        self.assertEqual(" ".join(detail["Cristal"].split()), "245 768 428 600")
+        self.assertEqual(" ".join(detail["Deutérium"].split()), "122 884 214 300")
 
     @patch("pages_streamlit.univers.catalogue_univers", side_effect=OSError("hors ligne"))
     def test_menu_cumul_modification_et_suppression(self, _):
@@ -109,8 +132,8 @@ class OngletLootboxTest(unittest.TestCase):
         app.number_input(key="loot_0_cible").set_value(47)
         app.number_input(key="loot_0_quantite").set_value(16)
         mesures = self.ouvrir(app)
-        self.assertEqual(mesures["Lootboxes de métal"], "172")
-        self.assertEqual(mesures["Coût des lootboxes"], "10 320 000 AM")
+        self.assertEqual(mesures["Lootboxes de métal à acheter"], "172")
+        self.assertEqual(mesures["Coût total des lootboxes"], "10 320 000 AM")
         app.button(key="loot_ajouter").click()
         self.assertFalse(self.ouvrir(app))
         app.selectbox(key="loot_1_groupe").select("Recherche")
@@ -144,7 +167,7 @@ class OngletLootboxTest(unittest.TestCase):
         app.number_input(key="loot_deut").set_value(1.0)
         mesures = self.ouvrir(app)
         self.assertEqual(mesures["Métal nécessaire"], "10 282")
-        self.assertEqual(mesures["Lootboxes de métal"], "2")
+        self.assertEqual(mesures["Lootboxes de métal à acheter"], "2")
         self.ouvrir(app, "Fusion 2026")
         self.assertEqual(self.ouvrir(app), mesures)
 
@@ -160,7 +183,7 @@ class OngletLootboxTest(unittest.TestCase):
         app.number_input(key="loot_import_cible").set_value(47)
         self.ouvrir(app)
         app.button(key="loot_import_ajouter").click()
-        self.assertEqual(self.ouvrir(app)["Lootboxes de métal"], "40")
+        self.assertEqual(self.ouvrir(app)["Lootboxes de métal à acheter"], "40")
         self.assertEqual([n.value for n in app.number_input if n.label == "Niveau actuel"], [45, 46])
         self.assertEqual([n.value for n in app.number_input if n.label == "Quantité"], [1, 2])
         app.selectbox(key="loot_2_groupe").select("Bâtiment FdV")

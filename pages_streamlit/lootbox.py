@@ -8,8 +8,79 @@ from pages_streamlit.lootbox_calcul import AM_PAR_LOOTBOX, budget, catalogue, co
 from pages_streamlit.orion import BUILDINGS
 
 
+STYLE_LOOTBOX = """
+<style>
+.st-key-loot_metal input {
+    font-variant-numeric: tabular-nums;
+    font-size: 1rem;
+    word-spacing: .12em;
+}
+.st-key-loot_resultat {
+    background: linear-gradient(110deg, #083653, #0b253f);
+    border: 1px solid #19799e;
+    border-radius: 12px;
+    padding: 1rem 1.4rem;
+}
+.st-key-loot_resultat [data-testid="stMetricValue"] {
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+.st-key-loot_resultat [data-testid="stColumn"]:first-child [data-testid="stMetricValue"] {
+    color: #63defb;
+}
+.st-key-loot_ressources [data-testid="stMetricValue"] {
+    font-size: 1.25rem;
+    font-variant-numeric: tabular-nums;
+}
+</style>
+"""
+
+
+# Le champ Streamlit reste responsable de la validation et de l'état de session.
+# Seul l'affichage des milliers doit réagir à chaque frappe, côté navigateur.
+JS_MILLIERS = r"""
+export default function() {
+    const champ = document.querySelector(".st-key-loot_metal input");
+    if (!champ) return;
+    champ.inputMode = "numeric";
+
+    function effacer(event) {
+        const i = champ.selectionStart;
+        if (i !== champ.selectionEnd) return;
+        // En bord de groupe, effacer le chiffre voisin avec le séparateur.
+        if (event.inputType === "deleteContentBackward" && champ.value[i - 1] === "\u00a0")
+            champ.setSelectionRange(i - 2, i);
+        if (event.inputType === "deleteContentForward" && champ.value[i] === "\u00a0")
+            champ.setSelectionRange(i, i + 2);
+    }
+
+    function formater(event) {
+        const texte = champ.value;
+        if (event.isComposing) return;
+        if (!/^[0-9\u00a0]*$/.test(texte) && !/^\d{1,3}(?:[.\s]\d{3})+$/.test(texte.trim())) return;
+        const chiffres = texte.replace(/[.\s]/g, "");
+        const groupe = chiffres.replace(/\B(?=(\d{3})+$)/g, "\u00a0");
+        if (groupe === texte) return;
+        const droite = texte.slice(champ.selectionStart).replace(/\D/g, "").length;
+        const position = Math.max(0, groupe.length - droite - Math.floor(droite / 3));
+        champ.setRangeText(groupe, 0, texte.length);
+        champ.setSelectionRange(position, position);
+    }
+
+    champ.addEventListener("beforeinput", effacer);
+    champ.addEventListener("input", formater);
+    return () => {
+        champ.removeEventListener("beforeinput", effacer);
+        champ.removeEventListener("input", formater);
+    };
+}
+"""
+
+
 def fmt(valeur):
-    return f"{valeur:,}".replace(",", " ")
+    return f"{valeur:,}".replace(",", "\u00a0")
 
 
 def niveaux_oglight(export, code, recherche):
@@ -108,12 +179,13 @@ def saisir_objectif(groupes, numero):
                            on_click=supprimer_objectif, args=(numero,))
 
     debut, fin, nombre, remise = st.columns(4, vertical_alignment="bottom")
-    actuel = debut.number_input("Niveau actuel", 0, 149, value=None, placeholder="Cible − 1",
+    actuel = debut.number_input("Niveau actuel", 0, 149, value=None, placeholder="Facultatif",
                                 key=f"{cle}_actuel", persist_state="session",
-                                help="Laisse vide pour acheter uniquement le niveau visé.")
+                                help="Si tu passes du niveau 47 au niveau 50, le calcul inclut les niveaux 48, 49 et 50.")
     cible = fin.number_input("Niveau visé", 1, 150, value=None, placeholder="Ex. 47",
                              key=f"{cle}_cible", persist_state="session")
-    quantite = nombre.number_input("Quantité", min_value=1, key=f"{cle}_quantite", persist_state="session")
+    quantite = nombre.number_input("Quantité", min_value=1, key=f"{cle}_quantite", persist_state="session",
+                                   help="Pour la même amélioration sur 16 planètes, indique 16.")
     reduction = remise.number_input("Réduction (%)", 0.0, 100.0, step=0.25, key=f"{cle}_reduction",
                                     persist_state="session",
                                     help="Réduction de coût totale applicable à chaque niveau de cet objectif.")
@@ -127,14 +199,13 @@ def saisir_objectif(groupes, numero):
         st.error(str(erreur))
         return None
     niveaux = str(cible) if actuel + 1 == cible else f"{actuel + 1} à {cible}"
-    st.caption(f"**{quantite} × niv. {niveaux}** · {fmt(cout.metal)} métal · "
-               f"{fmt(cout.cristal)} cristal · {fmt(cout.deuterium)} deutérium")
     if nom == "Technologie Graviton":
         st.info("Graviton demande uniquement de l’énergie. Aucune lootbox n’est nécessaire.")
-    return cout
+    return nom, niveaux, quantite, cout
 
 
 def lootbox(data):
+    st.html(STYLE_LOOTBOX)
     groupes = catalogue(data, BUILDINGS)
     lignes = st.session_state.setdefault("loot_objectifs", [0])
     titre, importer = st.columns([2, 1], vertical_alignment="center")
@@ -143,7 +214,7 @@ def lootbox(data):
         import_oglight(groupes)
 
     st.write(f"Une lootbox de métal coûte **{fmt(AM_PAR_LOOTBOX)} AM**. "
-             "Indique son contenu et les taux proposés par ton marchand.")
+             "Ajuste les taux selon l’offre du marchand.")
     contenu, cristal, deut = st.columns([1.5, 1, 1], vertical_alignment="bottom")
     saisie = contenu.text_input("Métal par lootbox", placeholder="Ex. 1 000 000 000", key="loot_metal",
                                 max_chars=40, persist_state="session").strip()
@@ -153,54 +224,62 @@ def lootbox(data):
                                   key="loot_cristal", persist_state="session")
     taux_d = deut.number_input("Deutérium pour 3 métal", 0.01, 1.0, 0.89, 0.01,
                                key="loot_deut", persist_state="session")
-    resume = st.container()
-    st.subheader("Objectifs")
-    st.caption("Pour 16 fois le niveau 47, laisse le niveau actuel vide, vise 47 et saisis 16 en quantité. "
-               "De 47 à 50, tu paies les niveaux 48, 49 et 50.")
-    couts = []
+    with st.container(horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"):
+        st.subheader("Objectifs", width="content")
+        st.button("Ajouter un objectif", icon=":material/add:", on_click=ajouter_objectifs, key="loot_ajouter")
+    st.caption("Indique le niveau visé. Pour acheter plusieurs niveaux à la suite, précise aussi ton niveau actuel.")
+    objectifs = []
     for numero in lignes:
         with st.container(border=True):
-            couts.append(saisir_objectif(groupes, numero))
-    st.button("Ajouter un objectif", icon=":material/add:", on_click=ajouter_objectifs, key="loot_ajouter")
+            objectifs.append(saisir_objectif(groupes, numero))
 
-    afficher_resultats(resume, couts, saisie, taux_c, taux_d)
-    st.caption("Le classeur de l’application n’intègre pas la mise à jour Orion. "
-               "Les coûts des bâtiments Orion proviennent du simulateur Orion.")
+    afficher_resultats(objectifs, saisie, taux_c, taux_d)
+    separer_milliers = st.components.v2.component("lootbox_milliers", js=JS_MILLIERS)
+    separer_milliers(key="loot_separateurs")
     st.warning("Ces estimations sont fournies à titre indicatif. Avant tout achat, nous te conseillons "
                "de vérifier toi-même les coûts, le contenu des lootboxes et les taux du marchand en jeu.")
 
 
-def afficher_resultats(resume, couts, saisie, taux_c, taux_d):
+def afficher_resultats(objectifs, saisie, taux_c, taux_d):
     if not saisie:
-        resume.info("Indique la quantité de métal reçue par lootbox pour obtenir le nombre de boîtes et le coût en AM.")
+        st.info("Indique le métal reçu par lootbox pour calculer le nombre de boîtes et le coût en AM.")
         return
     if not re.fullmatch(r"[0-9]+|[0-9]{1,3}(?:[.\s][0-9]{3})+", saisie):
-        resume.error("Saisis une quantité entière de métal, par exemple 1 000 000 000.")
+        st.error("Saisis une quantité entière de métal, par exemple 1 000 000 000.")
         return
     metal = int(re.sub(r"[.\s]", "", saisie))
     if not metal:
-        resume.error("La quantité de métal par lootbox doit être positive.")
+        st.error("La quantité de métal par lootbox doit être positive.")
         return
-    if None in couts:
-        resume.info("Complète le niveau visé de chaque objectif pour calculer le total.")
+    if None in objectifs:
+        st.info("Complète le niveau visé de chaque objectif pour calculer le total.")
         return
 
-    total = cumul(couts)
+    total = cumul(cout for _, _, _, cout in objectifs)
     plan = budget(total, metal, taux_c, taux_d)
-    with resume.container(horizontal=True, horizontal_alignment="distribute", border=True):
-        st.metric("Lootboxes de métal", fmt(plan.nombre), width="content")
-        st.metric("Coût des lootboxes", f"{fmt(plan.antimatiere)} AM", width="content")
-        st.metric("Métal nécessaire", fmt(plan.metal), width="content")
-    resume.caption(f"{fmt(plan.nombre * metal)} métal dans les boîtes · "
-                   f"**{fmt(plan.reste)} métal restant** après les échanges et les dépenses.")
+    with st.container(key="loot_resultat"):
+        boites, prix = st.columns([1, 1.25])
+        boites.metric("Lootboxes de métal à acheter", fmt(plan.nombre))
+        prix.metric("Coût total des lootboxes", f"{fmt(plan.antimatiere)} AM")
+        st.caption(f"{fmt(AM_PAR_LOOTBOX)} AM par lootbox · Hors appels au marchand")
 
-    st.subheader("Répartition du métal")
+    st.subheader("Ressources et échanges")
+    with st.container(key="loot_ressources", horizontal=True, horizontal_alignment="distribute"):
+        st.metric("Métal nécessaire", fmt(plan.metal), width="content")
+        st.metric("Métal obtenu", fmt(plan.nombre * metal), width="content")
+        st.metric("Métal restant", fmt(plan.reste), width="content")
+    aligner = st.column_config.TextColumn(alignment="right")
     st.dataframe({
-        "Utilisation": ["À conserver", "Échange contre du cristal", "Échange contre du deutérium"],
+        "Ressource": ["Métal", "Cristal", "Deutérium"],
+        "Quantité nécessaire": [fmt(montant) for montant in total],
         "Métal à prévoir": [fmt(plan.a_garder), fmt(plan.pour_cristal), fmt(plan.pour_deuterium)],
-        "Ressources pour les objectifs": [
-            f"{fmt(total.metal)} métal", f"{fmt(total.cristal)} cristal", f"{fmt(total.deuterium)} deutérium",
-        ],
-    }, hide_index=True, width="stretch")
-    st.caption("Les objectifs sont additionnés avant les échanges. Le nombre de boîtes est arrondi au supérieur. "
-               "Le total en AM exclut les appels au marchand. Stocks, capacité des hangars et énergie sont hors calcul.")
+        "Action": ["Conserver", "Échanger", "Échanger"],
+    }, column_config={"Quantité nécessaire": aligner, "Métal à prévoir": aligner}, hide_index=True)
+    with st.expander("Détail par objectif"):
+        st.dataframe([
+            {"Objectif": nom, "Niveaux à acheter": niveaux, "Quantité": quantite,
+             "Métal": fmt(cout.metal), "Cristal": fmt(cout.cristal), "Deutérium": fmt(cout.deuterium)}
+            for nom, niveaux, quantite, cout in objectifs
+        ], column_config={nom: aligner for nom in ("Métal", "Cristal", "Deutérium")}, hide_index=True)
+    st.caption("Le calcul additionne tous les objectifs avant d’arrondir le nombre de lootboxes au supérieur. "
+               "Il ne tient pas compte des stocks, de la capacité des hangars ni de l’énergie.")
