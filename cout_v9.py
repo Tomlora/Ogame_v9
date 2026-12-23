@@ -51,8 +51,6 @@ div[role="listbox"] ul {
 """
 st.markdown(hide_streamlit_style, unsafe_allow_html=True) 
 
-st.markdown("<h1 style='text-align: center; color: white;'>Ogame v11 </h1>", unsafe_allow_html=True )
-
 type = {0 : 'Total'}
         # 1 : 'Eco',
         # 2 : 'Research',
@@ -114,12 +112,14 @@ with st.sidebar:
         "nav-link-selected": {"background-color": "#2C3845"},
     })
     
-if selected == 'Fusion 2026':
-    repartition_fusion()
-    st.stop()
-
 if selected == 'Lootbox':
     lootbox(load_data()[0])
+    st.stop()
+
+st.markdown("<h1 style='text-align: center; color: white;'>Ogame v11 </h1>", unsafe_allow_html=True)
+
+if selected == 'Fusion 2026':
+    repartition_fusion()
     st.stop()
 
 with st.sidebar:
